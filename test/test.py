@@ -16,6 +16,9 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "host"))
 sys.path.insert(0, str(Path(__file__).parent))
 import chipmunk as cm  # noqa: E402
 from fabric_config import c as THREE_PROTOCOLS  # noqa: E402
+from i2s_config import c as I2S  # noqa: E402
+from onewire_config import c as ONEWIRE  # noqa: E402
+from spi_target_config import c as SPI_TARGET  # noqa: E402
 from ws2812_config import c as WS2812  # noqa: E402
 
 CLK_PS = 16668  # 60 MHz
@@ -54,6 +57,7 @@ class Host:
     async def configure(self, config):
         for m in cm.set_registers(config.writes()):
             await self.message(m)
+        assert await self.message(cm.status()) == [0x00, 0x0F, 0x0F], "setting up left junk in a FIFO"
 
     async def read(self, lane, count):
         return (await self.message(cm.read(lane, count)))[1:]
@@ -71,7 +75,8 @@ async def reset(dut):
 
 
 def partner(dut, pin, value):
-    """What the chip outside does with a pin: 0, 1 or None to let go."""
+    """What the chip outside does with a pin: 0, 1 or None to let go.
+    Takes effect a moment later: wait before changing another pin."""
     oe, out = int(dut.ext_oe.value), int(dut.ext_out.value)
     bit = 1 << pin
     dut.ext_oe.value = oe | bit if value is not None else oe & ~bit
@@ -311,3 +316,104 @@ async def test_ws2812_strip(dut):
     await Timer(60, "us")
     assert int(dut.p0.value) == 0
     assert (await host.message(cm.status()))[1] == 0x0F
+
+
+@cocotb.test(timeout_time=3, timeout_unit="ms")
+async def test_spi_target(dut):
+    """Somebody else's SPI controller, 4 MHz. SCK p0, MOSI p1, MISO p2, CS p3."""
+    await reset(dut)
+    rng = random.Random(4)
+    host = Host(dut)
+    partner(dut, 0, 0)
+    await Timer(1, "ns")
+    partner(dut, 3, 1)
+    await host.configure(SPI_TARGET)
+    for n in (1, 3, 8):
+        sent, reply, got = rng.randbytes(n), rng.randbytes(n), []
+        await host.message(cm.push(0, reply))
+        assert not int(dut.uio_oe.value) & 0b100, "drives MISO while not selected"
+        partner(dut, 3, 0)
+        await Timer(200, "ns")
+        for byte in sent:
+            value = 0
+            for i in range(7, -1, -1):
+                partner(dut, 1, byte >> i & 1)
+                await Timer(125_300, "ps")
+                value = value << 1 | int(dut.p2.value)
+                partner(dut, 0, 1)
+                await Timer(125_300, "ps")
+                partner(dut, 0, 0)
+                await Timer(1, "ns")
+            got.append(value)
+        await Timer(125_300, "ps")
+        partner(dut, 3, 1)
+        await Timer(200, "ns")
+        assert got == list(reply)
+        assert await host.read(0, n) == list(sent)
+        assert await host.message(cm.status()) == [0x00, 0x0F, 0x0F]
+
+
+@cocotb.test(timeout_time=3, timeout_unit="ms")
+async def test_i2s_audio(dut):
+    """Six stereo samples, more than the FIFO holds. SCK p0, SD p1, WS p2."""
+    await reset(dut)
+    host = Host(dut)
+    await host.configure(I2S)
+    data = list(random.Random(5).randbytes(24))
+    words = []
+
+    async def audio_chip():
+        bits, side = [], 0
+        while len(words) < len(data) // 2:
+            await RisingEdge(dut.p0)
+            bits.append(int(dut.p1.value))
+            if int(dut.p2.value) != side:  # the last bit of a word comes with the change
+                assert len(bits) == 16, f"word of {len(bits)} bits"
+                words.append((side, int("".join(map(str, bits)), 2)))
+                bits, side = [], side ^ 1
+
+    listener = cocotb.start_soon(audio_chip())
+    await host.message(cm.push(0, data[:8]))
+    await host.message(cm.go(0))
+    for i in range(8, len(data), 4):  # asking for the flags before each byte would be too slow
+        await FallingEdge(dut.p2)  # one more stereo sample has gone out
+        await host.message(cm.push(0, data[i:i + 4]))
+    await listener
+    assert words == [(i & 1, data[2 * i] << 8 | data[2 * i + 1]) for i in range(len(data) // 2)]
+
+
+@cocotb.test(timeout_time=5, timeout_unit="ms")
+async def test_onewire_read(dut):
+    """Reset, presence, two commands and one byte back from a sensor on p0."""
+    await reset(dut)
+    host = Host(dut)
+    await host.configure(ONEWIRE)
+    heard = []
+
+    async def sensor():
+        await FallingEdge(dut.p0)
+        start = cocotb.utils.get_sim_time("us")
+        await RisingEdge(dut.p0)
+        assert cocotb.utils.get_sim_time("us") - start >= 480
+        await Timer(30, "us")
+        partner(dut, 0, 0)
+        await Timer(100, "us")
+        partner(dut, 0, None)
+        for _ in range(16):
+            await FallingEdge(dut.p0)
+            await Timer(30, "us")
+            heard.append(int(dut.p0.value))
+        for i in range(8):
+            await FallingEdge(dut.p0)
+            if not 0xA6 >> i & 1:
+                partner(dut, 0, 0)
+                await Timer(15, "us")
+                partner(dut, 0, None)
+
+    cocotb.start_soon(sensor())
+    await host.message(cm.push(0, [0xCC, 0xBE, 0xFF]))
+    await host.message(cm.go(0))
+    await Timer(2900, "us")
+    assert heard == [byte >> i & 1 for byte in (0xCC, 0xBE) for i in range(8)]
+    assert await host.read(0, 3) == [0xCC, 0xBE, 0xA6]
+    assert await host.message(cm.status()) == [0x00, 0x0F, 0x0F]
