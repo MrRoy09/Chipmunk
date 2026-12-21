@@ -15,6 +15,7 @@ fi
 docker run --rm -v "$PWD:/work" -w /work hdlc/yosys:latest yosys -q -p "
   read_verilog -sv $SRCS;
   synth -top $TOP -flatten;
+  check -assert;
   dfflibmap -liberty $LIB;
   abc -liberty $LIB -D ${CLOCK_PERIOD_NS}000;
   setundef -zero; splitnets; opt_clean -purge;
