@@ -121,6 +121,37 @@ async def i2c_sensor(dut, address, heard):
         partner(dut, 5, None)
 
 
+async def i2c_sensor_read(dut, address, data, answers):
+    """One read. answers: SDA on each 9th clock the chip owns (0 more, 1 enough)."""
+    while True:
+        await FallingEdge(dut.p5)
+        if int(dut.p4.value):
+            break
+    byte = 0
+    for _ in range(8):
+        await RisingEdge(dut.p4)
+        byte = byte << 1 | int(dut.p5.value)
+    await FallingEdge(dut.p4)
+    assert byte == address << 1 | 1
+    await Timer(400, "ns")
+    partner(dut, 5, 0)
+    await FallingEdge(dut.p4)
+    for byte in data:
+        for i in range(7, -1, -1):
+            await Timer(400, "ns")
+            partner(dut, 5, None if byte >> i & 1 else 0)
+            await FallingEdge(dut.p4)
+        await Timer(400, "ns")
+        partner(dut, 5, None)
+        await RisingEdge(dut.p4)
+        answers.append(int(dut.p5.value))
+        if answers[-1]:
+            break
+        await FallingEdge(dut.p4)
+    await RisingEdge(dut.p5)
+    assert int(dut.p4.value) == 1, "no stop"
+
+
 async def uart_listener(dut, heard):
     await FallingEdge(dut.p6)
     await Timer(BIT_PS // 2, "ps")
@@ -212,7 +243,8 @@ async def test_three_protocols_at_once(dut):
         assert i2c_heard == i2c_out
         assert uart_heard == [uart_out]
         flags = (await host.message(cm.status()))[0]
-        assert flags == 0b0011, f"bytes should wait in RX FIFOs 0 and 1, flags {flags:08b}"
+        assert flags == 0b0111, f"bytes should wait in RX FIFOs 0, 1 and 2, flags {flags:08b}"
+        assert await host.read(2, 3) == i2c_out  # what was on the wire
         assert await host.read(0, n) == list(spi_back)
         assert await host.read(1, 2) == uart_back
         assert await host.message(cm.status()) == [0x00, 0x0F, 0x0F]
@@ -230,3 +262,22 @@ async def test_byte_arriving_during_a_read_is_kept(dut):
     got = await host.read(1, 12)
     await talker
     assert [b for b in got if b] == sent, got
+
+
+@cocotb.test(timeout_time=3, timeout_unit="ms")
+async def test_i2c_read(dut):
+    await reset(dut)
+    rng = random.Random(2)
+    host = Host(dut)
+    partner(dut, 3, 1)
+    await host.configure(THREE_PROTOCOLS)
+    for n in (1, 2, 5):
+        data, answers = list(rng.randbytes(n)), []
+        sensor = cocotb.start_soon(i2c_sensor_read(dut, 0x48, data, answers))
+        await host.message(cm.push(2, [0x48 << 1 | 1] + [0xFF] * n))
+        await host.message(cm.go(2))
+        await sensor
+        await Timer(2, "us")
+        assert answers == [0] * (n - 1) + [1]
+        assert await host.read(2, n + 1) == [0x91, *data]
+        assert await host.message(cm.status()) == [0x00, 0x0F, 0x0F]

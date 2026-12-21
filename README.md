@@ -32,7 +32,7 @@ make area          # logic loop check, cells and area (docker: hdlc/yosys)
 
 Current size (`make area`): about 281,000 um^2 before place and route, 23% of the 8x4 tiles.
 
-Not done yet: I2C reads, repeated start and clock stretching; SPI and I2C target
+Not done yet: I2C repeated start and clock stretching; SPI and I2C target
 roles; timing at 60 MHz after layout.
 
 Push to GitHub for the full flow: GDS, precheck, gate level test, viewer.
