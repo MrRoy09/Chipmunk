@@ -5,29 +5,34 @@
 SystemVerilog on the [Tiny Tapeout](https://tinytapeout.com) template (IHP CMOS5L, `ttihp27a` shuttle, 8x4 tiles, 60 MHz).
 Rules: https://blog.janestreet.com/protocol-emulator-asic-competition/
 
+Protocols are wired, not programmed. The chip holds small generic units (counters,
+shift registers, logic tables, state tables, pins, FIFOs) and a crossbar between
+them. The host loads settings and connections over SPI, and the units become a
+UART, an SPI controller, an I2C controller, or several at once. No instructions run.
+
 | path | what |
 | --- | --- |
-| `src/uart_tx.sv` | 8N1 UART transmitter, `CYCLES_PER_BIT` parameter |
-| `src/tt_um_mrroy09_chipmunk.sv` | TT top level: pins, `rst_n`, `ena` gating, `CLOCK_HZ`/`BAUD` |
-| `test/` | cocotb tests (pins only, so they also run on the gate level netlist) |
-| `formal/` | SymbiYosys BMC against a reference 8N1 model |
-| `synth/area.sh` | yosys + CMOS5L liberty cell count and area |
+| `src/cnt.sv` `shr.sv` `pin.sv` `glue.sv` `fifo.sv` `fsm.sv` | the units |
+| `src/fabric.sv` | all units, the crossbar, the register map |
+| `src/host_port.sv` | host SPI port and its commands |
+| `src/tt_um_mrroy09_chipmunk.sv` | Tiny Tapeout top level |
+| `host/chipmunk.py` | named connections and formulas to register writes |
+| `test/fabric_config.py` | example: SPI, I2C and UART on one chip at once |
+| `test/*_tb.sv` | unit tests (iverilog); `test/test.py` tests the chip through its pins (cocotb) |
+| `src/uart_tx.sv`, `formal/` | a fixed UART transmitter with a proof; the reference for `uart_units_tb`, not on the chip |
 
 ```bash
-make lint     # verilator -Wall
-make sim      # cocotb (creates test/.venv with uv on first run)
-make test     # lint + sim
-make formal   # bounded proof, ~40s (docker: hdlc/formal:all)
-make area     # cells + area, 20 ns target (docker: hdlc/yosys)
+make lint          # verilator -Wall
+make -j4 unit      # unit tests, side by side
+make sim           # chip-level tests (creates test/.venv with uv on first run)
+make test          # all of the above
+make formal        # bounded proof of uart_tx (docker: hdlc/formal:all)
+make area          # logic loop check, cells and area (docker: hdlc/yosys)
 ```
 
-Retarget clock/baud by editing the `CLOCK_HZ`/`BAUD` parameters in
-`src/tt_um_mrroy09_chipmunk.sv` (the tests read them from there) and `clock_hz` in `info.yaml`.
+Current size (`make area`): about 281,000 um^2 before place and route, 23% of the 8x4 tiles.
 
-Formal runs the shipped `src/uart_tx.sv` at 4 cycles/bit so a full frame fits in
-the bound. Checked non-vacuous: changing the bit period to `CYCLES_PER_BIT - 2`
-makes it fail at step 0. Redo that check whenever you add a property.
-
-Current numbers (`make area`): 136 cells, 2,195 um^2 on CMOS5L before place and route.
+Not done yet: I2C reads, repeated start and clock stretching; SPI and I2C target
+roles; timing at 60 MHz after layout.
 
 Push to GitHub for the full flow: GDS, precheck, gate level test, viewer.

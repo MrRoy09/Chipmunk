@@ -1,4 +1,4 @@
-"""UART, SPI controller and I2C writer on one chip at once, for fabric_tb.sv."""
+"""UART, SPI controller and I2C writer on one chip at once, for fabric_tb.sv and test.py."""
 import pathlib
 import sys
 
@@ -57,5 +57,6 @@ c.cnt(6, period=519, start="go3", en=1)
 c.shr(3, lsb_first=1, start_bit=1, load="go3", shift="cnt6", din=1)
 c.pin(6, out="shr3", oe=1)
 
-for addr, byte in c.writes():
-    print(f"{addr:03x}{byte:02x}")
+if __name__ == "__main__":
+    for addr, byte in c.writes():
+        print(f"{addr:03x}{byte:02x}")

@@ -3,24 +3,17 @@
 #   make unit    self-checking unit tests (iverilog)
 #   make test    lint + unit + sim
 #   make formal  bounded proof of the tx frame contract (docker)
-#   make area-fabric  the same for the fabric, plus a check for logic loops
-#   make area    mapped cells + area on CMOS5L (docker)
+#   make area    logic loop check, mapped cells + area on CMOS5L (docker)
 
-SRCS := src/uart_tx.sv src/tt_um_mrroy09_chipmunk.sv
 UNITS := src/cnt.sv src/shr.sv src/pin.sv src/glue.sv src/fifo.sv src/fsm.sv
+SRCS := $(UNITS) src/fabric.sv src/host_port.sv src/tt_um_mrroy09_chipmunk.sv
 
-.PHONY: all lint unit sim test formal area area-fabric clean
+.PHONY: all lint unit sim test formal area clean
 all: test
 
+# UNOPTFLAT: see the note on loops in src/fabric.sv.
 lint:
-	verilator --lint-only -Wall -Wno-DECLFILENAME $(SRCS) --top-module tt_um_mrroy09_chipmunk
-	verilator --lint-only -Wall src/cnt.sv
-	verilator --lint-only -Wall src/shr.sv
-	verilator --lint-only -Wall src/pin.sv
-	verilator --lint-only -Wall src/glue.sv
-	verilator --lint-only -Wall src/fifo.sv
-	verilator --lint-only -Wall src/fsm.sv
-	verilator --lint-only -Wall -Wno-UNOPTFLAT src/fabric.sv $(UNITS) --top-module fabric
+	verilator --lint-only -Wall -Wno-DECLFILENAME -Wno-UNOPTFLAT $(SRCS) --top-module tt_um_mrroy09_chipmunk
 
 test/.venv:
 	uv venv --python 3.12 $@ && uv pip install --python $@ -r test/requirements.txt
@@ -47,10 +40,7 @@ formal:
 		bash -lc "rm -rf uart_tx && sby -f uart_tx.sby"
 
 area:
-	./synth/area.sh
-
-area-fabric:
-	./synth/area.sh fabric src/fabric.sv $(UNITS)
+	./synth/area.sh tt_um_mrroy09_chipmunk $(SRCS)
 
 clean:
 	rm -rf test/sim_build test/results.xml test/tb.fst formal/uart_tx synth/area.txt

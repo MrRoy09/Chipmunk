@@ -1,109 +1,232 @@
 # SPDX-License-Identifier: Apache-2.0
-"""cocotb tests for tt_um_mrroy09_chipmunk. Black box only (pins), so they also run
-against the gate level netlist in CI."""
+"""Chip-level tests. Pins only, so they also run on the gate level netlist in CI.
 
-import re
+Everything the chip does here was set up through its host SPI port.
+"""
+
+import random
+import sys
 from pathlib import Path
 
 import cocotb
 from cocotb.clock import Clock
-from cocotb.triggers import ClockCycles, RisingEdge
+from cocotb.triggers import ClockCycles, FallingEdge, First, RisingEdge, Timer
 
-TOP = (Path(__file__).parent.parent / "src" / "tt_um_mrroy09_chipmunk.sv").read_text()
+sys.path.insert(0, str(Path(__file__).parent.parent / "host"))
+sys.path.insert(0, str(Path(__file__).parent))
+import chipmunk as cm  # noqa: E402
+from fabric_config import c as THREE_PROTOCOLS  # noqa: E402
 
-
-def _param(name):
-    m = re.search(rf"parameter int {name}\s*=\s*(\d+)", TOP)
-    assert m, f"{name} not found in tt_um_mrroy09_chipmunk.sv"
-    return int(m.group(1))
-
-
-CLOCK_HZ, BAUD = _param("CLOCK_HZ"), _param("BAUD")
-CLOCK_PERIOD_NS = round(1e9 / CLOCK_HZ)
-CYCLES_PER_BIT = CLOCK_HZ // BAUD
+CLK_PS = 16668  # 60 MHz
+BIT_PS = 520 * CLK_PS  # 115200 baud
 
 
-def tx(dut):
-    return int(dut.uo_out.value) & 1
+class Host:
+    """An SPI controller whose clock has nothing to do with the chip's."""
 
+    def __init__(self, dut, half_ps=97_000):  # about 5 MHz
+        self.dut, self.half = dut, half_ps
 
-def busy(dut):
-    return (int(dut.uo_out.value) >> 1) & 1
+    def _drive(self, cs, sck, mosi):
+        self.dut.ui_in.value = cs | sck << 1 | mosi << 2
+
+    async def message(self, data):
+        reply = []
+        self._drive(0, 0, 0)
+        await Timer(2 * self.half, "ps")
+        for byte in data:
+            got = 0
+            for i in range(7, -1, -1):
+                bit = byte >> i & 1
+                self._drive(0, 0, bit)
+                await Timer(self.half, "ps")
+                got = got << 1 | int(self.dut.uo_out.value) & 1
+                self._drive(0, 1, bit)
+                await Timer(self.half, "ps")
+            reply.append(got)
+        self._drive(0, 0, 0)
+        await Timer(self.half, "ps")
+        self._drive(1, 0, 0)
+        await Timer(2 * self.half, "ps")
+        return reply
+
+    async def configure(self, config):
+        for m in cm.set_registers(config.writes()):
+            await self.message(m)
+
+    async def read(self, lane, count):
+        return (await self.message(cm.read(lane, count)))[1:]
 
 
 async def reset(dut):
-    cocotb.start_soon(Clock(dut.clk, CLOCK_PERIOD_NS, unit="ns").start())
+    cocotb.start_soon(Clock(dut.clk, CLK_PS, unit="ps").start())
     dut.ena.value = 1
-    dut.ui_in.value = 0
-    dut.uio_in.value = 0
+    dut.ui_in.value = 1
+    dut.ext_oe.value = 0
     dut.rst_n.value = 0
-    await ClockCycles(dut.clk, 5)
+    await ClockCycles(dut.clk, 8)
     dut.rst_n.value = 1
-    await ClockCycles(dut.clk, 1)
+    await ClockCycles(dut.clk, 5)
 
 
-async def receive_byte(dut):
-    """Decode one 8N1 frame, sampling mid-bit."""
-    while tx(dut) == 1:
-        await RisingEdge(dut.clk)
-    await ClockCycles(dut.clk, CYCLES_PER_BIT // 2 - 1)
-    assert tx(dut) == 0, "start bit did not stay low"
+def partner(dut, pin, value):
+    """What the chip outside does with a pin: 0, 1 or None to let go."""
+    oe, out = int(dut.ext_oe.value), int(dut.ext_out.value)
+    bit = 1 << pin
+    dut.ext_oe.value = oe | bit if value is not None else oe & ~bit
+    dut.ext_out.value = out | bit if value else out & ~bit
+
+
+# ---- partner chips ----
+
+async def spi_sensor(dut, reply, heard):
+    """SCK p0, MOSI p1, MISO p2, CS p7. One transfer."""
+    out = [b >> i & 1 for b in reply for i in range(7, -1, -1)] + [0]
+    bits = []
+    await FallingEdge(dut.p7)
+    partner(dut, 2, out[0])
+    while True:
+        await First(RisingEdge(dut.p0), RisingEdge(dut.p7))
+        if int(dut.p7.value):
+            break
+        bits.append(int(dut.p1.value))
+        await FallingEdge(dut.p0)
+        await Timer(15, "ns")
+        partner(dut, 2, out[len(bits)])
+    partner(dut, 2, None)
+    assert len(bits) % 8 == 0, f"CS rose after {len(bits)} bits"
+    heard += [int("".join(map(str, bits[i:i + 8])), 2) for i in range(0, len(bits), 8)]
+
+
+async def i2c_sensor(dut, address, heard):
+    """SCL p4, SDA p5. One write, up to and including the stop."""
+    while True:
+        await FallingEdge(dut.p5)
+        if int(dut.p4.value):
+            break
+    while True:
+        byte = 0
+        for _ in range(8):
+            await RisingEdge(dut.p4)
+            byte = byte << 1 | int(dut.p5.value)
+            if await First(FallingEdge(dut.p4), stop := RisingEdge(dut.p5)) is stop:
+                return
+        heard.append(byte)
+        if heard[0] == address << 1:
+            await Timer(400, "ns")
+            partner(dut, 5, 0)
+        await RisingEdge(dut.p4)
+        await FallingEdge(dut.p4)
+        await Timer(100, "ns")
+        partner(dut, 5, None)
+
+
+async def uart_listener(dut, heard):
+    await FallingEdge(dut.p6)
+    await Timer(BIT_PS // 2, "ps")
+    assert int(dut.p6.value) == 0, "bad start bit"
     byte = 0
     for i in range(8):
-        await ClockCycles(dut.clk, CYCLES_PER_BIT)
-        byte |= tx(dut) << i
-    await ClockCycles(dut.clk, CYCLES_PER_BIT)
-    assert tx(dut) == 1, f"bad stop bit after 0x{byte:02x}"
-    return byte
+        await Timer(BIT_PS, "ps")
+        byte |= int(dut.p6.value) << i
+    await Timer(BIT_PS, "ps")
+    assert int(dut.p6.value) == 1, "bad stop bit"
+    heard.append(byte)
 
 
-async def strobe(dut, value):
-    dut.ui_in.value = value
-    dut.uio_in.value = 1
-    await ClockCycles(dut.clk, 1)
-    dut.uio_in.value = 0
+async def uart_talker(dut, data):
+    for byte in data:
+        for bit in [0] + [byte >> i & 1 for i in range(8)] + [1]:
+            partner(dut, 3, bit)
+            await Timer(BIT_PS * 98 // 100, "ps")  # 2% fast
 
 
-@cocotb.test()
-async def test_reset_idles_high(dut):
+# ---- tests ----
+
+@cocotb.test(timeout_time=3, timeout_unit="ms")
+async def test_reset_lets_go_of_every_pin(dut):
     await reset(dut)
-    assert tx(dut) == 1
-    assert busy(dut) == 0
     assert int(dut.uio_oe.value) == 0
+    host = Host(dut)
+    await host.configure(THREE_PROTOCOLS)
+    assert int(dut.uio_oe.value) & 0b11000011 == 0b11000011
+    dut.rst_n.value = 0
+    await Timer(1, "ps")
+    assert int(dut.uio_oe.value) == 0, "reset must not wait for a clock"
 
 
-@cocotb.test()
-async def test_transmit_bytes(dut):
+@cocotb.test(timeout_time=3, timeout_unit="ms")
+async def test_host_port(dut):
+    """FIFO flags, clears, and a message cut short."""
     await reset(dut)
-    for value in (0x5A, 0xA5, 0x00, 0xFF, 0x0F):
-        rx = cocotb.start_soon(receive_byte(dut))
-        await strobe(dut, value)
-        got = await rx
-        assert got == value, f"sent 0x{value:02x}, got 0x{got:02x}"
-        await ClockCycles(dut.clk, CYCLES_PER_BIT)
-        assert busy(dut) == 0, "still busy after stop bit"
+    host = Host(dut)
+    assert await host.message(cm.status()) == [0x00, 0x0F, 0x0F]
+    await host.message(cm.push(1, range(7)))
+    assert await host.message(cm.status()) == [0x00, 0x0D, 0x0F]
+    await host.message(cm.push(1, [7, 8, 9]))  # one fits, two are refused
+    assert await host.message(cm.status()) == [0x20, 0x2D, 0x0F]
+    await host.message(cm.push(3, [1]))
+    await host.message(cm.clear_tx(1))
+    assert await host.message(cm.status()) == [0x00, 0x07, 0x0F]
+    assert await host.read(2, 2) == [0, 0]  # nothing there
+
+    # CS rising in the middle of a byte drops that byte only.
+    dut.ui_in.value = 0
+    for _ in range(5):
+        await Timer(host.half, "ps")
+        dut.ui_in.value = 0b110
+        await Timer(host.half, "ps")
+        dut.ui_in.value = 0b100
+    dut.ui_in.value = 1
+    await Timer(500, "ns")
+    assert await host.message(cm.status()) == [0x00, 0x07, 0x0F]
 
 
-@cocotb.test()
-async def test_strobe_while_busy_ignored(dut):
+@cocotb.test(timeout_time=3, timeout_unit="ms")
+async def test_three_protocols_at_once(dut):
+    """SPI, I2C and UART both ways, set up and used only through the host port."""
     await reset(dut)
-    rx = cocotb.start_soon(receive_byte(dut))
-    await strobe(dut, 0x3C)
-    await ClockCycles(dut.clk, CYCLES_PER_BIT)
-    assert busy(dut) == 1
-    for _ in range(4):
-        await strobe(dut, 0xFF)
-        await ClockCycles(dut.clk, CYCLES_PER_BIT // 2)
-    got = await rx
-    assert got == 0x3C, f"frame corrupted: 0x{got:02x}"
+    rng = random.Random(1)
+    host = Host(dut)
+    partner(dut, 3, 1)
+    await host.configure(THREE_PROTOCOLS)
+
+    for n in (1, 4, 8):
+        spi_out, spi_back = rng.randbytes(n), rng.randbytes(n)
+        i2c_out = [0x48 << 1, *rng.randbytes(2)]
+        uart_out, uart_back = rng.randrange(256), list(rng.randbytes(2))
+        spi_heard, i2c_heard, uart_heard = [], [], []
+        partners = [cocotb.start_soon(t) for t in (
+            spi_sensor(dut, spi_back, spi_heard), i2c_sensor(dut, 0x48, i2c_heard),
+            uart_listener(dut, uart_heard), uart_talker(dut, uart_back))]
+
+        await host.message(cm.push(0, spi_out))
+        await host.message(cm.push(2, i2c_out))
+        await host.message(cm.push(3, [uart_out]))
+        await host.message(cm.go(0, 2, 3))
+        for p in partners:
+            await p
+        await Timer(2, "us")
+
+        assert spi_heard == list(spi_out)
+        assert i2c_heard == i2c_out
+        assert uart_heard == [uart_out]
+        flags = (await host.message(cm.status()))[0]
+        assert flags == 0b0011, f"bytes should wait in RX FIFOs 0 and 1, flags {flags:08b}"
+        assert await host.read(0, n) == list(spi_back)
+        assert await host.read(1, 2) == uart_back
+        assert await host.message(cm.status()) == [0x00, 0x0F, 0x0F]
 
 
-@cocotb.test()
-async def test_ena_gates_transmission(dut):
+@cocotb.test(timeout_time=3, timeout_unit="ms")
+async def test_byte_arriving_during_a_read_is_kept(dut):
     await reset(dut)
-    dut.ena.value = 0
-    await strobe(dut, 0x55)
-    await ClockCycles(dut.clk, 4 * CYCLES_PER_BIT)
-    assert tx(dut) == 1, "transmitted while deselected"
-    assert busy(dut) == 0
-    dut.ena.value = 1
+    host = Host(dut)
+    partner(dut, 3, 1)
+    await host.configure(THREE_PROTOCOLS)
+    sent = [0xA7, 0x3C, 0x91]
+    talker = cocotb.start_soon(uart_talker(dut, sent))
+    host.half = 1_700_000  # slow, so each byte lands somewhere inside a read
+    got = await host.read(1, 12)
+    await talker
+    assert [b for b in got if b] == sent, got

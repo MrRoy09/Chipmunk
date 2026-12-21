@@ -18,10 +18,24 @@ module tb ();
   reg rst_n;
   reg ena;
   reg [7:0] ui_in;
-  reg [7:0] uio_in;
   wire [7:0] uo_out;
   wire [7:0] uio_out;
   wire [7:0] uio_oe;
+
+  // The board: every uio pin has a pull-up and may be driven by a partner chip.
+  reg [7:0] ext_oe = 8'h00;
+  reg [7:0] ext_out = 8'h00;
+  tri1 [7:0] uio_in;
+  genvar i;
+  generate
+    for (i = 0; i < 8; i = i + 1) begin : g_pad
+      assign uio_in[i] = uio_oe[i] ? uio_out[i] : 1'bz;
+      assign uio_in[i] = ext_oe[i] ? ext_out[i] : 1'bz;
+    end
+  endgenerate
+  // Single wires, so cocotb can wait for their edges.
+  wire p0 = uio_in[0], p1 = uio_in[1], p2 = uio_in[2], p3 = uio_in[3];
+  wire p4 = uio_in[4], p5 = uio_in[5], p6 = uio_in[6], p7 = uio_in[7];
 
   // Replace tt_um_example with your module name:
   tt_um_mrroy09_chipmunk user_project (

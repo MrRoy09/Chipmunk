@@ -1,22 +1,46 @@
 ## How it works
 
-A UART transmitter, the first block of a programmable protocol emulator. A byte
-on `ui_in` is latched on a one-cycle strobe on `uio_in[0]` and shifted out of
-`uo_out[0]` as 8N1: one low start bit, eight data bits LSB first, one high stop
-bit, each held for `CLOCK_HZ / BAUD` cycles (520 at 60 MHz / 115200). The line
-idles high. `uo_out[1]` is high while a frame is in flight; strobes during that
-time are ignored. Nothing is transmitted while `ena` is low.
+Chipmunk speaks serial protocols without running a program. It holds generic units
+and a crossbar that connects them:
+
+| Unit | Count | Job |
+| --- | --- | --- |
+| PIN | 8 | drives or listens to a pin, finds edges, open drain |
+| CNT | 8 | counts clocks or events and ticks |
+| SHR | 4 | 8-bit shift register with a TX and an RX FIFO |
+| GLUE | 16 | any function of 4 signals, with a flip-flop |
+| FSM | 2 | steps through a table of up to 16 states |
+
+The host writes the settings and connections over SPI after power-up. A UART
+receiver, for example, is a counter started by the falling edge of the start bit,
+whose ticks shift the pin into a shift register, plus a second counter that knows
+when the byte is complete. Other settings make an SPI or I2C controller from the
+same units, and several protocols can run at once.
 
 ## How to test
 
-`make sim` runs cocotb tests against the RTL (idle level, framing and bit period
-for several bytes, strobe-while-busy, `ena` gating); CI runs the same tests on
-the gate level netlist. `make formal` proves the tx pin matches a reference
-8N1 model on every cycle for all data and strobe timings (bounded, 60 cycles).
+Clock at 60 MHz and pulse `rst_n` low. Every `uio` pin is let go until it is set up.
 
-On hardware: clock at 60 MHz, pulse `rst_n` low, put a byte on `ui_in`, pulse
-`uio_in[0]` for one clock, read `uo_out[0]` with a 115200 8N1 receiver.
+The host is an SPI controller (mode 0, most significant bit first) on `ui_in[0]` CS,
+`ui_in[1]` SCK, `ui_in[2]` MOSI and `uo_out[0]` MISO. The first byte after CS falls
+is the command:
+
+| Command | Meaning | Then |
+| --- | --- | --- |
+| `0x00` `0x01` | set registers (low bit is address bit 8) | address, values |
+| `0x1L` | fill TX FIFO L | bytes |
+| `0x2L` | read RX FIFO L | clock out bytes |
+| `0x3M` | go, one bit per lane | |
+| `0x4M` `0x5M` | clear TX / RX FIFOs | |
+| `0x60` | status | read {tx_full, tx_empty}, {rx_full, rx_empty} |
+
+While sending any command the host reads {tx_full, RX byte waiting}.
+
+`host/chipmunk.py` builds these messages from named connections.
+`test/fabric_config.py` sets up SPI (pins 0, 1, 2, 7), I2C (4, 5) and UART (3 in,
+6 out) together. `make sim` runs exactly that through the pins.
 
 ## External hardware
 
-A 3.3V USB-serial adapter or logic analyser on `uo_out[0]`.
+A host with an SPI controller, such as the RP2040 on the demo board, and whatever
+the chosen protocol talks to. I2C needs pull-up resistors.

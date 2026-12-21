@@ -1,19 +1,13 @@
 // Tiny Tapeout top level.
 //
-//   ui_in[7:0]   byte to transmit
-//   uio_in[0]    start strobe (transmit ui_in while not busy)
-//   uo_out[0]    uart tx line (idles high)
-//   uo_out[1]    busy
-//   uo_out[7:2]  0
-//   uio_out/oe   0 (bidirectional pins are inputs)
+//   ui_in[0]   host CS (active low)     uo_out[0]  host MISO
+//   ui_in[1]   host SCK
+//   ui_in[2]   host MOSI
+//   uio[7:0]   the fabric's pins 0 to 7
 
 `default_nettype none
 
-module tt_um_mrroy09_chipmunk #(
-    // test/test.py parses these two lines; keep the format.
-    parameter int CLOCK_HZ = 60000000,
-    parameter int BAUD     = 115200
-) (
+module tt_um_mrroy09_chipmunk (
     input  wire [7:0] ui_in,
     output wire [7:0] uo_out,
     input  wire [7:0] uio_in,
@@ -24,27 +18,36 @@ module tt_um_mrroy09_chipmunk #(
     input  wire       rst_n
 );
 
-  localparam int CYCLES_PER_BIT = CLOCK_HZ / BAUD;
-  // needs CLOCK_HZ / BAUD >= 2
+  // Reset is released on a clock edge, so every flop leaves it together.
+  reg [1:0] reset_s;
+  always_ff @(posedge clk) reset_s <= {reset_s[0], rst_n};
+  wire rst_sync_n = reset_s[1];
 
-  wire tx, busy;
+  wire        cfg_we;
+  wire [ 8:0] cfg_addr;
+  wire [ 7:0] data;
+  wire [ 3:0] go, tx_push, tx_clear, tx_empty, tx_full, rx_pop, rx_clear, rx_empty, rx_full;
+  wire [31:0] rx_data;
+  wire [ 7:0] pad_oe;
+  wire        miso;
 
-  // ena gates the strobe so a deselected design stays quiet.
-  uart_tx #(
-      .CYCLES_PER_BIT(CYCLES_PER_BIT)
-  ) uart (
-      .clk       (clk),
-      .clear     (!rst_n),
-      .data      (ui_in),
-      .data_valid(uio_in[0] & ena),
-      .tx        (tx),
-      .busy      (busy)
+  host_port host (
+      .clk, .rst_n(rst_sync_n), .cs_n(ui_in[0]), .sck(ui_in[1]), .mosi(ui_in[2]), .miso,
+      .cfg_we, .cfg_addr, .data, .go, .tx_push, .tx_clear, .tx_empty, .tx_full,
+      .rx_data, .rx_pop, .rx_clear, .rx_empty, .rx_full
   );
 
-  assign uo_out  = {6'b0, busy, tx};
-  assign uio_out = 8'b0;
-  assign uio_oe  = 8'b0;
+  fabric fabric (
+      .clk, .rst_n(rst_sync_n), .cfg_we, .cfg_addr, .cfg_data(data), .go,
+      .tx_data(data), .tx_push, .tx_clear, .tx_empty, .tx_full,
+      .rx_data, .rx_pop, .rx_clear, .rx_empty, .rx_full,
+      .pad_in(uio_in), .pad_out(uio_out), .pad_oe
+  );
 
-  wire _unused = &{uio_in[7:1], 1'b0};
+  // Let go of the pins as soon as reset is pulled, even without a clock.
+  assign uio_oe = pad_oe & {8{rst_n}};
+  assign uo_out = {7'b0, miso};
+
+  wire _unused = &{ena, ui_in[7:3], 1'b0};
 
 endmodule

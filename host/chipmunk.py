@@ -5,6 +5,7 @@
     c.glue(0, lambda tick, sck: sck ^ tick, "cnt0", "glue0")
     c.pin(0, out="glue0", oe="1")
     c.writes()  -> [(address, byte), ...], pins switched on last
+    set_registers(c.writes())  -> SPI messages for the host port
 
 Signals: 0 1 cnt<0-7> (tick) shr<0-3> (dout) glue<0-15> fsm<0-1>.<0-3>
 pin<0-7>.level/.rise/.fall txempty<0-3> rxfull<0-3> go<0-3>
@@ -146,3 +147,42 @@ class Config:
         def is_oe(a):
             return 0x60 <= a < 0x80 and a % 4 == 2
         return sorted(self.regs.items(), key=lambda w: (is_oe(w[0]), w[0]))
+
+
+# ---- host port messages (src/host_port.sv): one list of bytes per CS-low period ----
+
+def set_registers(writes):
+    """Runs of neighbouring addresses share one message."""
+    messages, following = [], None
+    for addr, byte in writes:
+        if addr != following:
+            messages.append([addr >> 8, addr & 0xFF])
+        messages[-1].append(byte)
+        following = addr + 1
+    return messages
+
+
+def push(lane, data):
+    return [0x10 | lane, *data]
+
+
+def read(lane, count):
+    """The reply to byte 0 is {tx_full, RX byte waiting}; the data follows."""
+    return [0x20 | lane] + [0] * count
+
+
+def go(*lanes):
+    return [0x30 | sum(1 << n for n in lanes)]
+
+
+def clear_tx(*lanes):
+    return [0x40 | sum(1 << n for n in lanes)]
+
+
+def clear_rx(*lanes):
+    return [0x50 | sum(1 << n for n in lanes)]
+
+
+def status():
+    """Reply bytes 1 and 2: {tx_full, tx_empty}, {rx_full, rx_empty}."""
+    return [0x60, 0, 0]
