@@ -4,6 +4,7 @@
 Everything the chip does here was set up through its host SPI port.
 """
 
+import copy
 import random
 import sys
 from pathlib import Path
@@ -17,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import chipmunk as cm  # noqa: E402
 from bridge_config import c as BRIDGE  # noqa: E402
 from can_config import c as CAN, frame_bits, frame_bytes, frame_length  # noqa: E402
+import can_listen_config  # noqa: E402
 from fabric_config import c as THREE_PROTOCOLS  # noqa: E402
 from i2s_config import c as I2S  # noqa: E402
 from onewire_config import c as ONEWIRE  # noqa: E402
@@ -498,4 +500,89 @@ async def test_can_frames(dut):
             crc = (crc << 1 & 0x7FFF) ^ (0x4599 if (crc >> 14) ^ b else 0)
         assert crc == 0
         await Timer(3 * bit, "ps")
+    assert await host.message(cm.status()) == [0x00, 0x0F, 0x0F]
+
+
+@cocotb.test(timeout_time=3, timeout_unit="ms")
+async def test_can_send_and_listen(dut):
+    """Our sender (p0) and our listener (p4) on one bus, with another node that also
+    sends, and acknowledges what we send. The listener must hear both."""
+    await reset(dut)
+    rng = random.Random(8)
+    host = Host(dut)  # reading is not reliable much faster than this, see host_port.sv
+    both = copy.deepcopy(CAN)
+    can_listen_config.add(both)
+    other = 1
+
+    async def bus():
+        while True:
+            await ClockCycles(dut.clk, 1)
+            partner(dut, 4, int(dut.p0.value) & other)
+
+    partner(dut, 4, 1)
+    await host.configure(both)
+    cocotb.start_soon(bus())
+    bit = 60 * CLK_PS
+    await Timer(12 * bit, "ps")
+
+    async def drain(until):
+        """Read RX FIFO 2 while the frame comes in."""
+        got = []
+        while cocotb.utils.get_sim_time("ps") < until:
+            reply = await host.message([0x22])  # nothing but "is a byte waiting?"
+            if reply[0] & 0b0100:
+                got += await host.read(2, 1)
+        return got
+
+    def stuffed(ident, data):
+        bits = [int(b) for b in frame_bits(ident, data)]
+        crc = 0
+        for b in bits:
+            crc = (crc << 1 & 0x7FFF) ^ (0x4599 if (crc >> 14) ^ b else 0)
+        wire, run, last = [], 0, None
+        for b in bits + [crc >> i & 1 for i in range(14, -1, -1)]:
+            wire.append(b)
+            run, last = run + 1 if b == last else 1, b
+            if run == 5:
+                wire.append(1 - b)
+                run, last = 1, 1 - b
+        return wire
+
+    for size, ours in ((2, True), (8, False), (0, True), (5, True), (3, False), (8, True)):
+        ident, data = rng.randrange(2048), rng.randbytes(size)
+        wire = stuffed(ident, data)
+        if ours:
+            for m in cm.set_registers(frame_length(size)):
+                await host.message(m)
+            queue = frame_bytes(ident, data)
+            await host.message(cm.push(0, queue[:8]))
+
+        async def neighbour():
+            nonlocal other
+            if ours:  # acknowledge: one low bit after the CRC and its delimiter
+                await FallingEdge(dut.p0)
+                await Timer((len(wire) + 1) * bit, "ps")
+                other = 0
+                await Timer(bit, "ps")
+            else:
+                for b in wire:
+                    other = b
+                    await Timer(bit, "ps")
+            other = 1
+
+        cocotb.start_soon(neighbour())
+        if ours:
+            await host.message(cm.go(0))
+            if queue[8:]:  # more than the FIFO holds: top it up while bytes come back
+                await Timer(20, "us")
+                await host.message(cm.push(0, queue[8:]))
+        got = await drain(cocotb.utils.get_sim_time("ps") + (len(wire) + 16) * bit)
+        assert can_listen_config.parse(got) == (ident, data, len(got))
+        assert can_listen_config.parse(got[:-1]) is None
+        try:
+            can_listen_config.parse(got[:2] + [got[2] ^ 0x80] + got[3:])
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("parse() took a damaged frame")
     assert await host.message(cm.status()) == [0x00, 0x0F, 0x0F]

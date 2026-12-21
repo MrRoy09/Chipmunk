@@ -24,6 +24,7 @@ UART, an SPI controller, an I2C controller, or several at once. No instructions 
 | `test/onewire_config.py` | example: 1-Wire controller for a DS18B20 thermometer |
 | `test/bridge_config.py` | example: UART to SPI adapter, both ways, with no host after setup |
 | `test/can_config.py` | example: CAN data frames out, with bit stuffing and CRC |
+| `test/can_listen_config.py` | example: CAN listener; fits on the chip next to the sender |
 | `test/*_tb.sv` | unit tests (iverilog); `test/test.py` tests the chip through its pins (cocotb) |
 | `src/uart_tx.sv`, `formal/` | a fixed UART transmitter with a proof; the reference for `uart_units_tb`, not on the chip |
 
