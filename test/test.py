@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "host"))
 sys.path.insert(0, str(Path(__file__).parent))
 import chipmunk as cm  # noqa: E402
 from fabric_config import c as THREE_PROTOCOLS  # noqa: E402
+from ws2812_config import c as WS2812  # noqa: E402
 
 CLK_PS = 16668  # 60 MHz
 BIT_PS = 520 * CLK_PS  # 115200 baud
@@ -281,3 +282,32 @@ async def test_i2c_read(dut):
         assert answers == [0] * (n - 1) + [1]
         assert await host.read(2, n + 1) == [0x91, *data]
         assert await host.message(cm.status()) == [0x00, 0x0F, 0x0F]
+
+
+@cocotb.test(timeout_time=3, timeout_unit="ms")
+async def test_ws2812_strip(dut):
+    """Ten LEDs, so the host has to refill the FIFO while the frame goes out."""
+    await reset(dut)
+    host = Host(dut)
+    await host.configure(WS2812)
+    colours = list(random.Random(3).randbytes(30))
+    heard = []
+
+    async def strip():
+        for _ in range(8 * len(colours)):
+            await RisingEdge(dut.p0)
+            await Timer(525, "ns")  # between a 0 (350 ns high) and a 1 (700 ns)
+            heard.append(int(dut.p0.value))
+
+    listener = cocotb.start_soon(strip())
+    await host.message(cm.push(0, colours[:8]))
+    await host.message(cm.go(0))
+    left = colours[8:]
+    while left:
+        if not (await host.message(cm.status()))[1] >> 4 & 1:  # lane 0 not full
+            await host.message(cm.push(0, [left.pop(0)]))
+    await listener
+    assert [int("".join(map(str, heard[i:i + 8])), 2) for i in range(0, len(heard), 8)] == colours
+    await Timer(60, "us")
+    assert int(dut.p0.value) == 0
+    assert (await host.message(cm.status()))[1] == 0x0F

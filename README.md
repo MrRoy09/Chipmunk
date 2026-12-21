@@ -18,6 +18,7 @@ UART, an SPI controller, an I2C controller, or several at once. No instructions 
 | `src/tt_um_mrroy09_chipmunk.sv` | Tiny Tapeout top level |
 | `host/chipmunk.py` | named connections and formulas to register writes |
 | `test/fabric_config.py` | example: SPI, I2C and UART on one chip at once |
+| `test/ws2812_config.py` | example: a WS2812 LED strip, a protocol the units were not designed for |
 | `test/*_tb.sv` | unit tests (iverilog); `test/test.py` tests the chip through its pins (cocotb) |
 | `src/uart_tx.sv`, `formal/` | a fixed UART transmitter with a proof; the reference for `uart_units_tb`, not on the chip |
 
