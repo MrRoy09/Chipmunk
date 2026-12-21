@@ -1,7 +1,7 @@
 // The units, the crossbar between them, and the registers the host writes.
 //
 // 8 PIN, 8 CNT, 4 SHR (each with a TX and an RX FIFO), 16 GLUE, 2 FSM, in two
-// identical halves. The crossbar is one mux per unit input, with a 6-bit select:
+// identical halves, and one CRC that listens to half 0 and is heard by both. The crossbar is one mux per unit input, with a 6-bit select:
 //   - most inputs choose from a short list of signals in their own half
 //   - each GLUE input chooses from half the signals on the chip, arranged so
 //     that every signal reaches two of the four inputs of every GLUE
@@ -14,6 +14,7 @@
 //   060 + 4p   PIN p   0 open_drain, 1 out, 2 oe
 //   080 + 8g   GLUE g  0-1 lut, 2-5 inputs 0-3
 //   100 + 80f  FSM f   4r+0..2 row r, 40-47 inputs 0-7
+//   148        CRC     0-1 poly, 2 {invert, ones}, 3 clear, 4 en, 5 send, 6 din
 //
 // TX FIFO s is popped by SHR s's load; the bytes use fixed wires.
 // With link set, TX FIFO s takes its bytes from RX FIFO `from` instead of the host,
@@ -67,6 +68,7 @@ module fabric (
   wire [ 7:0] tick, level, rise, fall, fsm_out;
   wire [ 3:0] dout;
   wire [15:0] y;
+  wire crc_out, crc_zero;
 
   // ---- signals within one half, by select number ----
   localparam logic [63:0] ONE   = 64'h1 << 1;
@@ -80,10 +82,13 @@ module fabric (
   localparam logic [63:0] DOUT  = 64'h3 << 32;
   localparam logic [63:0] EMPTY = 64'h3 << 34;
   localparam logic [63:0] FULL  = 64'h3 << 36;
+  localparam logic [63:0] CRC   = 64'h1 << 38;
+  localparam logic [63:0] ZERO  = 64'h1 << 39;
 
   wire [63:0] half[2];
   for (genvar h = 0; h < 2; h++) begin : g_half
-    assign half[h] = {26'b0, rx_full[2*h+:2], tx_empty[2*h+:2], dout[2*h+:2], fsm_out[4*h+:4],
+    assign half[h] = {24'b0, crc_zero, crc_out, rx_full[2*h+:2], tx_empty[2*h+:2],
+                      dout[2*h+:2], fsm_out[4*h+:4],
                       level[4*h+:4], fall[4*h+:4], rise[4*h+:4], go[2*h+:2], tick[4*h+:4],
                       y[8*h+:8], 1'b1, 1'b0};
   end
@@ -93,7 +98,7 @@ module fabric (
   endfunction
 
   // ---- every signal, for the GLUEs ----
-  wire [71:0] all = {go, rx_full, tx_empty, fall, rise, level, fsm_out, y, dout, tick};
+  wire [77:0] all = {4'b0, crc_zero, crc_out, go, rx_full, tx_empty, fall, rise, level, fsm_out, y, dout, tick};
 
   // Signal i reaches the pair of GLUE inputs numbered i % 6:
   // 0:(0,1) 1:(2,3) 2:(0,2) 3:(1,3) 4:(0,3) 5:(1,2). So input k is offered
@@ -108,8 +113,8 @@ module fabric (
 
   wire [63:0] glue_in[4];
   for (genvar k = 0; k < 4; k++) begin : g_offer
-    assign glue_in[k][63:36] = '0;
-    for (genvar j = 0; j < 36; j++) begin : g_sig
+    assign glue_in[k][63:39] = '0;
+    for (genvar j = 0; j < 39; j++) begin : g_sig
       assign glue_in[k][j] = all[6*(j/3)+offer(k, j%3)];
     end
   end
@@ -149,7 +154,7 @@ module fabric (
 
   for (genvar p = 0; p < 8; p++) begin : g_pin
     wire [23:0] r = cfg[8*('h60+4*p)+:24];
-    wire out = pick(half[p/4] & (ONE | DOUT | GLUE | FSM), r[13:8]);
+    wire out = pick(half[p/4] & (ONE | DOUT | GLUE | FSM | CRC), r[13:8]);
     wire oe = pick(half[p/4] & (ONE | GLUE | FSM), r[21:16]);
     pin u (.clk, .rst_n, .open_drain(r[0]), .out, .oe, .level(level[p]), .rise(rise[p]), .fall(fall[p]),
            .pad_in(pad_in[p]), .pad_out(pad_out[p]), .pad_oe(pad_oe[p]));
@@ -172,10 +177,18 @@ module fabric (
       assign rows[18*r+:18] = cfg[8*(BASE+4*r)+:18];
     end
     for (genvar k = 0; k < 8; k++) begin : g_in
-      assign in[k] = pick(half[f] & (GLUE | TICK | GO | RISE | FALL | LEVEL | EMPTY | FULL),
+      assign in[k] = pick(half[f] & (GLUE | TICK | GO | RISE | FALL | LEVEL | EMPTY | FULL | ZERO),
                           cfg[8*(BASE+'h40+k)+:6]);
     end
     fsm u (.clk, .rst_n, .rows, .in, .out(fsm_out[4*f+:4]));
   end
+
+  wire [55:0] rc = cfg[8*'h148+:56];
+  crc u_crc (.clk, .rst_n, .poly(rc[15:0]), .ones(rc[16]), .invert(rc[17]),
+             .clear(pick(half[0] & (GLUE | GO | FSM), rc[29:24])),
+             .en(pick(half[0] & (GLUE | TICK | RISE | FALL), rc[37:32])),
+             .send(pick(half[0] & (GLUE | FSM), rc[45:40])),
+             .din(pick(half[0] & (GLUE | DOUT | LEVEL), rc[53:48])),
+             .out(crc_out), .zero(crc_zero));
 
 endmodule

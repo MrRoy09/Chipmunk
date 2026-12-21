@@ -8,7 +8,7 @@
     set_registers(c.writes())  -> SPI messages for the host port
 
 Signals: 0 1 cnt<0-7> (tick) shr<0-3> (dout) glue<0-15> fsm<0-1>.<0-3>
-pin<0-7>.level/.rise/.fall txempty<0-3> rxfull<0-3> go<0-3>
+pin<0-7>.level/.rise/.fall txempty<0-3> rxfull<0-3> go<0-3> crc crczero
 The register map and select numbers mirror src/fabric.sv.
 """
 
@@ -17,9 +17,11 @@ import re
 
 # name -> (first select, how many per half); order of ALL is the GLUE numbering
 HALF = {"glue": (2, 8), "cnt": (10, 4), "go": (14, 2), "rise": (16, 4), "fall": (20, 4),
-        "level": (24, 4), "fsm": (28, 4), "shr": (32, 2), "txempty": (34, 2), "rxfull": (36, 2)}
+        "level": (24, 4), "fsm": (28, 4), "shr": (32, 2), "txempty": (34, 2), "rxfull": (36, 2),
+        "crc": (38, 1), "crczero": (39, 1)}
 ALL = [("cnt", 8), ("shr", 4), ("glue", 16), ("fsm", 8), ("level", 8), ("rise", 8), ("fall", 8),
-       ("txempty", 4), ("rxfull", 4), ("go", 4)]
+       ("txempty", 4), ("rxfull", 4), ("go", 4), ("crc", 1), ("crczero", 1)]
+SINGLE = {"crc", "crczero"}  # one of these on the chip, offered to both halves
 PAIRS = [(0, 1), (2, 3), (0, 2), (1, 3), (0, 3), (1, 2)]
 
 EDGES = {"rise", "fall"}
@@ -30,9 +32,13 @@ OFFERS = {
     "shr.shift": {"glue", "cnt"} | EDGES,
     "shr.din": {"1", "glue", "level", "partner"},
     "shr.push": {"glue", "cnt"},
-    "pin.out": {"1", "shr", "glue", "fsm"},
+    "pin.out": {"1", "shr", "glue", "fsm", "crc"},
     "pin.oe": {"1", "glue", "fsm"},
-    "fsm.in": {"glue", "cnt", "go", "level", "txempty", "rxfull"} | EDGES,
+    "fsm.in": {"glue", "cnt", "go", "level", "txempty", "rxfull", "crczero"} | EDGES,
+    "crc.clear": {"glue", "go", "fsm"},
+    "crc.en": {"glue", "cnt"} | EDGES,
+    "crc.send": {"glue", "fsm"},
+    "crc.din": {"glue", "shr", "level"},
 }
 
 
@@ -44,6 +50,8 @@ def parse(name):
         kind, n = "fsm", 4 * int(m[1]) + int(m[2])
     elif m := re.fullmatch(r"(cnt|shr|glue|txempty|rxfull|go)(\d+)", name):
         kind, n = m[1], int(m[2])
+    elif name in SINGLE:
+        kind, n = name, 0
     else:
         raise ValueError(f"unknown signal {name!r}")
     if n >= dict(ALL)[kind]:
@@ -82,7 +90,7 @@ class Config:
             ok = n == unit ^ 1 and (port != "cnt.en" or unit % 2 == 1)
         if not ok:
             raise ValueError(f"{port} of unit {unit} does not offer {name}")
-        if n // count != unit // per_half:
+        if kind not in SINGLE and n // count != unit // per_half:
             raise ValueError(f"{port} of unit {unit}: {name} is in the other half, go through a GLUE")
         return first + n % count
 
@@ -149,6 +157,16 @@ class Config:
             word = (inputs.index(wait) << 15 | inputs.index(check) << 12
                     | states.index(yes) << 8 | states.index(no) << 4 | out)
             self._put(base + 4 * r, word, 3)
+
+    def crc(self, poly, width, ones=0, invert=0, clear="0", en="0", send="0", din="0"):
+        """poly as in the tables (CAN is 0x4599, width 15), not the reversed form.
+        It listens to signals of half 0; use a GLUE for the others."""
+        if not (1 <= width <= 16 and poly >> width == 0 and poly & 1):
+            raise ValueError(f"not a CRC-{width} polynomial: {poly:#x}")
+        self._put(0x148, poly << (16 - width), 2)
+        self._put(0x14A, ones | invert << 1)
+        for i, (port, name) in enumerate([("clear", clear), ("en", en), ("send", send), ("din", din)]):
+            self._put(0x14B + i, self._local(f"crc.{port}", 0, 1, name))
 
     def writes(self):
         """In the order that keeps a half-written setup quiet. A GLUE gets its inputs first

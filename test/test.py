@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "host"))
 sys.path.insert(0, str(Path(__file__).parent))
 import chipmunk as cm  # noqa: E402
 from bridge_config import c as BRIDGE  # noqa: E402
+from can_config import c as CAN, frame_bits, frame_bytes, frame_length  # noqa: E402
 from fabric_config import c as THREE_PROTOCOLS  # noqa: E402
 from i2s_config import c as I2S  # noqa: E402
 from onewire_config import c as ONEWIRE  # noqa: E402
@@ -443,4 +444,58 @@ async def test_uart_spi_bridge(dut):
     await Timer(15 * BIT_PS, "ps")
     assert heard == list(sent)
     assert back == list(replies)
+    assert await host.message(cm.status()) == [0x00, 0x0F, 0x0F]
+
+
+@cocotb.test(timeout_time=3, timeout_unit="ms")
+async def test_can_frames(dut):
+    """Decode frames on p0 the way a CAN receiver would: destuff, then check the CRC."""
+    await reset(dut)
+    rng = random.Random(7)
+    host = Host(dut, half_ps=48_000)  # 10 MHz, to keep up with the longest frame
+    await host.configure(CAN)
+    bit = 60 * CLK_PS
+    for size in (0, 1, 8, 8):
+        ident, data = rng.randrange(2048), rng.randbytes(size)
+        for m in cm.set_registers(frame_length(size)):
+            await host.message(m)
+        queue = frame_bytes(ident, data)
+        await host.message(cm.push(0, queue[:8]))
+        assert int(dut.p0.value) == 1
+
+        async def receive():
+            await FallingEdge(dut.p0)
+            await Timer(bit // 2, "ps")
+            bits, run = [], 0
+            while run < 11:  # recessive bits that end a frame
+                bits.append(int(dut.p0.value))
+                run = run + 1 if bits[-1] else 0
+                await Timer(bit, "ps")
+            return bits
+
+        task = cocotb.start_soon(receive())
+        await host.message(cm.go(0))
+        if queue[8:]:
+            await Timer(20, "us")
+            await host.message(cm.push(0, queue[8:]))
+        bits = await task
+        got, run, last = [], 0, None
+        wanted = len(frame_bits(ident, data)) + 15
+        while len(got) < wanted:
+            b = bits.pop(0)
+            if run == 5:
+                assert b != last, "six equal bits"
+                run, last = 1, b
+                continue
+            run, last = run + 1 if b == last else 1, b
+            got.append(b)
+        if run == 5:
+            assert bits.pop(0) != last, "no stuff bit after the CRC"
+        assert bits == [1] * len(bits)
+        assert "".join(map(str, got[:-15])) == frame_bits(ident, data)
+        crc = 0
+        for b in got:  # over the CRC too, which must leave nothing
+            crc = (crc << 1 & 0x7FFF) ^ (0x4599 if (crc >> 14) ^ b else 0)
+        assert crc == 0
+        await Timer(3 * bit, "ps")
     assert await host.message(cm.status()) == [0x00, 0x0F, 0x0F]

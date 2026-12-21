@@ -10,6 +10,7 @@ and a crossbar that connects them:
 | SHR | 4 | 8-bit shift register with a TX and an RX FIFO |
 | GLUE | 16 | any function of 4 signals, with a flip-flop |
 | FSM | 2 | steps through a table of up to 16 states |
+| CRC | 1 | checksum of 1 to 16 bits, worked out as the bits go by |
 
 The host writes the settings and connections over SPI after power-up. A UART
 receiver, for example, is a counter started by the falling edge of the start bit,

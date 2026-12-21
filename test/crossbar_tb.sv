@@ -7,14 +7,14 @@ module crossbar_tb;
   reg clk = 0, rst_n = 0, cfg_we = 0;
   reg [8:0] cfg_addr = 0;
   reg [7:0] cfg_data = 0;
-  reg [71:0] v = 0;
+  reg [73:0] v = 0;
   always #5 clk = ~clk;
 
   fabric dut (.clk, .rst_n, .cfg_we, .cfg_addr, .cfg_data, .go(v[71:68]), .tx_data(8'h00), .tx_push(4'h0),
               .tx_clear(4'h0), .tx_empty(), .tx_full(), .rx_data(), .rx_pop(4'h0), .rx_clear(4'h0),
               .rx_empty(), .rx_full(), .pad_in(8'h00), .pad_out(), .pad_oe());
 
-  wire [127:0] got;
+  wire [131:0] got;
   for (genvar i = 0; i < 8; i++) begin : g8
     assign got[i]    = dut.g_cnt[i].u.start;
     assign got[8+i]  = dut.g_cnt[i].u.en;
@@ -33,7 +33,9 @@ module crossbar_tb;
     assign got[64+4*i+:4] = dut.g_glue[i].u.in;
   end
 
-  task drive(input [71:0] value);
+  assign got[131:128] = {dut.u_crc.din, dut.u_crc.send, dut.u_crc.en, dut.u_crc.clear};
+
+  task drive(input [73:0] value);
     begin
       v = value;
       force dut.tick = v[7:0];
@@ -45,6 +47,8 @@ module crossbar_tb;
       force dut.fall = v[59:52];
       force dut.tx_empty = v[63:60];
       force dut.rx_full = v[67:64];
+      force dut.crc_out = v[72];
+      force dut.crc_zero = v[73];
       #1;
     end
   endtask
@@ -61,19 +65,19 @@ module crossbar_tb;
     while ($fscanf(fd, "%h %h %h %h\n", n, addr, sel, want) == 4) begin
       cfg_addr = addr; cfg_data = sel; cfg_we = 1;
       @(negedge clk) cfg_we = 0;
-      if (want < 72) begin
+      if (want < 74) begin
         wired = wired + 1;
-        drive(72'd1 << want);
+        drive(74'd1 << want);
         if (got[n] !== 1'b1) $fatal(1, "input %0d select %0d: signal %0d does not arrive", n, sel, want);
-        drive(~(72'd1 << want));
+        drive(~(74'd1 << want));
         if (got[n] !== 1'b0) $fatal(1, "input %0d select %0d: something other than signal %0d arrives", n, sel, want);
       end else begin
-        drive({72{want == 8'hFF}});
+        drive({74{want == 8'hFF}});
         if (got[n] !== (want == 8'hFE)) $fatal(1, "input %0d select %0d: got %b, want constant %b", n, sel, got[n], want == 8'hFE);
       end
       cases = cases + 1;
     end
-    if (cases != 128 * 64) $fatal(1, "only %0d cases", cases);
+    if (cases != 132 * 64) $fatal(1, "only %0d cases", cases);
     $display("crossbar: PASS (all %0d select values, %0d real connections)", cases, wired);
     $finish;
   end

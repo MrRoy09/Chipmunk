@@ -21,6 +21,7 @@ project:
     - "glue.sv"
     - "fifo.sv"
     - "fsm.sv"
+    - "crc.sv"
     - "fabric.sv"
     - "host_port.sv"
     - "tt_um_mrroy09_chipmunk.sv"

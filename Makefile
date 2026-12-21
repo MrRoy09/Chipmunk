@@ -5,7 +5,7 @@
 #   make formal  bounded proof of the tx frame contract (docker)
 #   make area    logic loop check, mapped cells + area on CMOS5L (docker)
 
-UNITS := src/cnt.sv src/shr.sv src/pin.sv src/glue.sv src/fifo.sv src/fsm.sv
+UNITS := src/cnt.sv src/shr.sv src/pin.sv src/glue.sv src/fifo.sv src/fsm.sv src/crc.sv
 SRCS := $(UNITS) src/fabric.sv src/host_port.sv src/tt_um_mrroy09_chipmunk.sv
 
 .PHONY: all lint unit sim test formal area clean
@@ -23,7 +23,7 @@ sim: test/.venv
 	test/.venv/bin/python -m cocotb_tools.check_results test/results.xml
 
 # One target per testbench, so `make -j4 unit` runs them side by side.
-UNIT_TESTS := cnt shr pin glue fifo fsm uart_units spi_units spi_burst i2c_units i2c_read ws2812 spi_target i2s onewire link bridge fabric crossbar
+UNIT_TESTS := cnt shr pin glue fifo fsm crc uart_units spi_units spi_burst i2c_units i2c_read ws2812 spi_target i2s onewire link bridge can fabric crossbar
 
 unit: $(UNIT_TESTS:%=unit-%)
 
