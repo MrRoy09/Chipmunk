@@ -3,12 +3,12 @@
 `timescale 1ns / 1ps
 
 module fifo_tb;
-  reg clk = 0, rst_n = 0, push = 0, pop = 0;
+  reg clk = 0, rst_n = 0, clear = 0, push = 0, pop = 0;
   reg [7:0] data_in = 0;
   wire [7:0] data_out;
   wire empty, full;
   reg [7:0] q[$];
-  integer i, bias, hit_full = 0, hit_empty = 0, both = 0;
+  integer i, bias, hit_full = 0, hit_empty = 0, both = 0, cleared = 0;
 
   always #5 clk = ~clk;
 
@@ -22,6 +22,7 @@ module fifo_tb;
       bias = (i / 50) % 2 ? 80 : 20;
       push = $urandom_range(0, 99) < bias;
       pop = $urandom_range(0, 99) < 100 - bias;
+      clear = $urandom_range(0, 99) == 0;
       data_in = 8'($urandom);
       #1;
       if (empty !== (q.size() == 0) || full !== (q.size() == 8))
@@ -36,11 +37,16 @@ module fifo_tb;
         do_pop = pop && q.size() > 0;
         if (do_pop) void'(q.pop_front());
         if (do_push) q.push_back(data_in);
+        if (clear) begin
+          if (q.size() > 0) cleared = cleared + 1;
+          q.delete();
+        end
       end
       @(negedge clk);
     end
-    if (hit_full < 100 || hit_empty < 100 || both < 100) $fatal(1, "weak test: %0d %0d %0d", hit_full, hit_empty, both);
-    $display("fifo: PASS (%0d pushes refused when full, %0d pops when empty)", hit_full, hit_empty);
+    if (hit_full < 100 || hit_empty < 100 || both < 100 || cleared < 50)
+      $fatal(1, "weak test: %0d %0d %0d %0d", hit_full, hit_empty, both, cleared);
+    $display("fifo: PASS (%0d pushes refused when full, %0d pops when empty, %0d clears)", hit_full, hit_empty, cleared);
     $finish;
   end
 endmodule

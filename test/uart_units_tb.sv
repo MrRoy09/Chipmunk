@@ -37,6 +37,15 @@ module uart_units_tb;
   shr  r_s (.clk, .rst_n, .lsb_first(1'b1), .start_bit(1'b0), .load(1'b0), .shift(r_tick), .din(level),
             .data_in(8'h00), .dout(), .data_out(rx_byte));
 
+  // The same busy from the FSM unit with two rows, checked against the GLUE.
+  //   0 Idle: wait for in[0] = fall, go to 1, output 0
+  //   1 Busy: wait for in[1] = done, go to 0, output 1
+  wire [3:0] f_out;
+  fsm f (.clk, .rst_n, .in({6'b0, r_done, fall}), .out(f_out),
+         .rows({252'b0, {3'd1, 3'd0, 4'd0, 4'd0, 4'd1}, {3'd0, 3'd0, 4'd1, 4'd1, 4'd0}}));
+  always @(negedge clk)
+    if (rst_n && f_out[0] !== busy) $fatal(1, "fsm busy=%b, glue busy=%b", f_out[0], busy);
+
   // ---- checks: send ----
   wire ref_tx, ref_busy;
   reg ref_tx_q = 1;  // our pin adds one register

@@ -1,7 +1,8 @@
 // FIFO: byte queue between the host and a shift register.
 //
 // data_out always shows the oldest byte; pop moves on to the next one.
-// A push while full and a pop while empty are ignored.
+// A push while full and a pop while empty are ignored. clear drops everything
+// waiting, and wins over push and pop.
 
 `default_nettype none
 
@@ -10,6 +11,7 @@ module fifo #(
 ) (
     input  wire       clk,
     input  wire       rst_n,  // synchronous, active low
+    input  wire       clear,
     input  wire       push,
     input  wire [7:0] data_in,
     input  wire       pop,
@@ -29,7 +31,7 @@ module fifo #(
   assign data_out = mem[rd[AW-1:0]];
 
   always_ff @(posedge clk) begin
-    if (!rst_n) begin
+    if (!rst_n || clear) begin
       wr <= '0;
       rd <= '0;
     end else begin
