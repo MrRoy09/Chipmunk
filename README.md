@@ -22,6 +22,7 @@ UART, an SPI controller, an I2C controller, or several at once. No instructions 
 | `test/spi_target_config.py` | example: SPI target, up to 4 MHz |
 | `test/i2s_config.py` | example: I2S audio out, 16-bit stereo |
 | `test/onewire_config.py` | example: 1-Wire controller for a DS18B20 thermometer |
+| `test/bridge_config.py` | example: UART to SPI adapter, both ways, with no host after setup |
 | `test/*_tb.sv` | unit tests (iverilog); `test/test.py` tests the chip through its pins (cocotb) |
 | `src/uart_tx.sv`, `formal/` | a fixed UART transmitter with a proof; the reference for `uart_units_tb`, not on the chip |
 

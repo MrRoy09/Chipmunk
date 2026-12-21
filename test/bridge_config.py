@@ -1,0 +1,58 @@
+"""UART to SPI adapter, both ways, for bridge_tb.sv and test.py. No host once it is set up.
+
+  UART in p3 -> SHR 1 -> RX FIFO 1 -link-> TX FIFO 0 -> SHR 0 -> SPI (SCK p0, MOSI p1, MISO p2, CS p7)
+  UART out p6 <- SHR 3 <- TX FIFO 3 <-link- RX FIFO 0 <- the SPI reply
+
+UART is 115200 baud 8N1, SPI is mode 0 at 10 MHz. SPI is far quicker, so every byte
+is a transfer of its own and nothing piles up.
+
+Both senders start themselves: a GLUE pulses when a byte waits and the sender is free.
+It must look at its own output too, because busy only shows one clock later.
+"""
+import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).parent.parent / "host"))
+from chipmunk import Config  # noqa: E402
+
+
+def begin(empty, busy, begun):
+    return (1 ^ empty) & (1 ^ busy) & (1 ^ begun)
+
+
+c = Config()
+
+# UART receive, lane 1, pin3. The FSM remembers busy.
+c.fsm(0, ["glue5", "cnt3"], {"idle": ("glue5", "busy", 0), "busy": ("cnt3", "idle", 1)})
+c.glue(5, lambda fall, busy: fall & (1 ^ busy), "pin3.fall", "fsm0.0")                         # start
+c.glue(7, lambda done: done, "cnt3")                                                           # save
+c.cnt(2, period=519, start_value=260, start="glue5", en="fsm0.0")
+c.cnt(3, period=8, start="glue5", en="cnt2")
+c.shr(1, lsb_first=1, shift="cnt2", din="pin3.level", push="glue7")
+
+# SPI controller, lane 0, fed by RX FIFO 1.
+c.glue(6, begin, "txempty0", "glue2", "glue6")                                                 # begin
+c.cnt(0, period=2, start="glue6", en="glue2")
+c.cnt(1, period=7, start="glue6", en="glue1")
+c.glue(0, lambda tick, sck: sck ^ tick, "cnt0", "glue0")                                       # SCK
+c.glue(1, lambda tick, sck: tick & sck, "cnt0", "glue0")                                       # shift
+c.glue(2, lambda b, go, done, e: (b | go) & (1 ^ (done & e)), "glue2", "glue6", "cnt1", "txempty0")  # busy
+c.glue(3, lambda go, done, e: go | done & (1 ^ e), "glue6", "cnt1", "txempty0")                # load
+c.glue(4, lambda done: done, "cnt1")                                                           # save
+c.glue(14, lambda b, go, done, e: 1 ^ (b | go) & (1 ^ (done & e)), "glue2", "glue6", "cnt1", "txempty0")  # CS
+c.shr(0, load="glue3", shift="glue1", din="pin2.level", push="glue4", link=1)
+c.pin(0, out="glue0", oe=1)
+c.pin(1, out="shr0", oe=1)
+c.pin(7, out="glue14", oe=1)
+
+# UART send, lane 3, pin6, fed by RX FIFO 0. Ten bits: start, 8 data, stop.
+c.glue(8, begin, "txempty3", "glue9", "glue8")                                                 # begin
+c.glue(9, lambda go, b, done: go | b & (1 ^ done), "glue8", "glue9", "cnt7")                   # busy
+c.cnt(6, period=519, start="glue8", en=1)
+c.cnt(7, period=9, start="glue8", en="cnt6")
+c.shr(3, lsb_first=1, start_bit=1, load="glue8", shift="cnt6", din=1, link=0)
+c.pin(6, out="shr3", oe=1)
+
+if __name__ == "__main__":
+    for addr, byte in c.writes():
+        print(f"{addr:03x}{byte:02x}")

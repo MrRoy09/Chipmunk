@@ -4,7 +4,7 @@
     c.cnt(0, period=29, start="go0", en="glue2")
     c.glue(0, lambda tick, sck: sck ^ tick, "cnt0", "glue0")
     c.pin(0, out="glue0", oe="1")
-    c.writes()  -> [(address, byte), ...], counters late, pins switched on last
+    c.writes()  -> [(address, byte), ...], in a safe order: pins switched on last
     set_registers(c.writes())  -> SPI messages for the host port
 
 Signals: 0 1 cnt<0-7> (tick) shr<0-3> (dout) glue<0-15> fsm<0-1>.<0-3>
@@ -92,9 +92,17 @@ class Config:
         self._put(8 * c + 4, self._local("cnt.start", c, 4, start))
         self._put(8 * c + 5, self._local("cnt.en", c, 4, en))
 
-    def shr(self, s, lsb_first=0, start_bit=0, load="0", shift="0", din="0", push="0"):
+    def shr(self, s, lsb_first=0, start_bit=0, load="0", shift="0", din="0", push="0", link=None):
+        """link=r feeds TX FIFO s from RX FIFO r instead of from the host."""
         a = 0x40 + 8 * s
-        self._put(a, lsb_first | start_bit << 1)
+        if link is not None:
+            if link not in range(4):
+                raise ValueError(f"no RX FIFO {link}")
+            for other in range(4):
+                b = self.regs.get(0x40 + 8 * other, 0)
+                if other != s and b & 4 and b >> 4 == link:
+                    raise ValueError(f"RX FIFO {link} already feeds TX FIFO {other}")
+        self._put(a, lsb_first | start_bit << 1 | (0 if link is None else 4 | link << 4))
         for i, (port, name) in enumerate([("load", load), ("shift", shift), ("din", din), ("push", push)]):
             self._put(a + 1 + i, self._local(f"shr.{port}", s, 2, name))
 
@@ -143,11 +151,16 @@ class Config:
             self._put(base + 4 * r, word, 3)
 
     def writes(self):
-        """Counters go after the rest: GLUE inputs not set yet listen to them, so a
-        running one makes half-written GLUEs pulse. Pin enables go last, so no pin
-        drives before its logic has settled."""
+        """In the order that keeps a half-written setup quiet. A GLUE gets its inputs first
+        and its LUT later: with the LUT still 0 it stays low, but a finished LUT on unset
+        inputs, which read 0, could start something. Then the counters, once everything
+        they feed is ready. Pin enables go last, so no pin drives before its logic has settled."""
         def turn(a):
-            return 2 if 0x60 <= a < 0x80 and a % 4 == 2 else a < 0x40
+            if a < 0x40:
+                return 2  # CNT
+            if 0x60 <= a < 0x80 and a % 4 == 2:
+                return 3  # pin enable
+            return 0x80 <= a < 0x100 and a % 8 < 2  # GLUE LUT
         return sorted(self.regs.items(), key=lambda w: (turn(w[0]), w[0]))
 
 

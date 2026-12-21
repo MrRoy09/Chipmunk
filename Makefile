@@ -23,7 +23,7 @@ sim: test/.venv
 	test/.venv/bin/python -m cocotb_tools.check_results test/results.xml
 
 # One target per testbench, so `make -j4 unit` runs them side by side.
-UNIT_TESTS := cnt shr pin glue fifo fsm uart_units spi_units spi_burst i2c_units i2c_read ws2812 spi_target i2s onewire fabric crossbar
+UNIT_TESTS := cnt shr pin glue fifo fsm uart_units spi_units spi_burst i2c_units i2c_read ws2812 spi_target i2s onewire link bridge fabric crossbar
 
 unit: $(UNIT_TESTS:%=unit-%)
 

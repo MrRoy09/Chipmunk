@@ -10,12 +10,14 @@
 //
 // Register map (byte addresses). host/chipmunk.py writes this for you.
 //   000 + 8c   CNT c   0-1 period, 2-3 start_value, 4 start, 5 en
-//   040 + 8s   SHR s   0 {start_bit, lsb_first}, 1 load, 2 shift, 3 din, 4 RX push
+//   040 + 8s   SHR s   0 {from[1:0], link, 0, start_bit, lsb_first}, 1 load, 2 shift, 3 din, 4 RX push
 //   060 + 4p   PIN p   0 open_drain, 1 out, 2 oe
 //   080 + 8g   GLUE g  0-1 lut, 2-5 inputs 0-3
 //   100 + 80f  FSM f   4r+0..2 row r, 40-47 inputs 0-7
 //
 // TX FIFO s is popped by SHR s's load; the bytes use fixed wires.
+// With link set, TX FIFO s takes its bytes from RX FIFO `from` instead of the host,
+// one per clock while there is a byte and room. Only one link per RX FIFO.
 // Only odd CNTs may count their partner's tick, so ticks cannot form a loop.
 
 `default_nettype none
@@ -121,6 +123,10 @@ module fabric (
     cnt u (.clk, .rst_n, .period(r[15:0]), .start_value(r[31:16]), .start, .en, .tick(tick[c]));
   end
 
+  // move[s][r]: a byte goes from RX FIFO r into TX FIFO s on this clock
+  wire [3:0] move[4];
+  wire [3:0] taken = move[0] | move[1] | move[2] | move[3];
+
   for (genvar s = 0; s < 4; s++) begin : g_shr
     localparam logic [63:0] OTHER = 64'h1 << (32 + ((s ^ 1) % 2));
     wire [39:0] r = cfg[8*('h40+8*s)+:40];
@@ -128,12 +134,16 @@ module fabric (
     wire shift = pick(half[s/2] & (GLUE | TICK | RISE | FALL), r[21:16]);
     wire din = pick(half[s/2] & (ONE | GLUE | LEVEL | OTHER), r[29:24]);
     wire push = pick(half[s/2] & (GLUE | TICK), r[37:32]);
+    wire link = r[2];
+    wire [1:0] from = r[5:4];
+    assign move[s] = {3'b0, link && !rx_empty[from] && !tx_full[s]} << from;
     wire [7:0] tx_byte, rx_byte;
     shr u (.clk, .rst_n, .lsb_first(r[0]), .start_bit(r[1]), .load, .shift, .din,
            .data_in(tx_byte), .dout(dout[s]), .data_out(rx_byte));
-    fifo tx (.clk, .rst_n, .clear(tx_clear[s]), .push(tx_push[s]), .data_in(tx_data), .pop(load),
-             .data_out(tx_byte), .empty(tx_empty[s]), .full(tx_full[s]));
-    fifo rx (.clk, .rst_n, .clear(rx_clear[s]), .push, .data_in(rx_byte), .pop(rx_pop[s]),
+    fifo tx (.clk, .rst_n, .clear(tx_clear[s]), .push(link ? |move[s] : tx_push[s]),
+             .data_in(link ? rx_data[8*from+:8] : tx_data), .pop(load), .data_out(tx_byte),
+             .empty(tx_empty[s]), .full(tx_full[s]));
+    fifo rx (.clk, .rst_n, .clear(rx_clear[s]), .push, .data_in(rx_byte), .pop(rx_pop[s] | taken[s]),
              .data_out(rx_data[8*s+:8]), .empty(rx_empty[s]), .full(rx_full[s]));
   end
 

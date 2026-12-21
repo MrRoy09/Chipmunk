@@ -17,6 +17,9 @@ whose ticks shift the pin into a shift register, plus a second counter that know
 when the byte is complete. Other settings make an SPI or I2C controller from the
 same units, and several protocols can run at once.
 
+A TX FIFO can also be fed from any RX FIFO instead of from the host. That bridges two
+protocols: `test/bridge_config.py` is a UART to SPI adapter that needs no host once set up.
+
 ## How to test
 
 Clock at 60 MHz and pulse `rst_n` low. Every `uio` pin is let go until it is set up.
@@ -28,7 +31,7 @@ is the command:
 | Command | Meaning | Then |
 | --- | --- | --- |
 | `0x00` `0x01` | set registers (low bit is address bit 8) | address, values |
-| `0x1L` | fill TX FIFO L | bytes |
+| `0x1L` | fill TX FIFO L (ignored while it is linked to an RX FIFO) | bytes |
 | `0x2L` | read RX FIFO L | clock out bytes |
 | `0x3M` | go, one bit per lane | |
 | `0x4M` `0x5M` | clear TX / RX FIFOs | |

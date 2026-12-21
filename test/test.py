@@ -15,6 +15,7 @@ from cocotb.triggers import ClockCycles, FallingEdge, First, RisingEdge, Timer
 sys.path.insert(0, str(Path(__file__).parent.parent / "host"))
 sys.path.insert(0, str(Path(__file__).parent))
 import chipmunk as cm  # noqa: E402
+from bridge_config import c as BRIDGE  # noqa: E402
 from fabric_config import c as THREE_PROTOCOLS  # noqa: E402
 from i2s_config import c as I2S  # noqa: E402
 from onewire_config import c as ONEWIRE  # noqa: E402
@@ -416,4 +417,30 @@ async def test_onewire_read(dut):
     await Timer(2900, "us")
     assert heard == [byte >> i & 1 for byte in (0xCC, 0xBE) for i in range(8)]
     assert await host.read(0, 3) == [0xCC, 0xBE, 0xA6]
+    assert await host.message(cm.status()) == [0x00, 0x0F, 0x0F]
+
+
+@cocotb.test(timeout_time=5, timeout_unit="ms")
+async def test_uart_spi_bridge(dut):
+    """UART in on p3, SPI on p0 p1 p2 p7, the replies out on p6. The host only sets it up."""
+    await reset(dut)
+    rng = random.Random(6)
+    host = Host(dut)
+    await host.configure(BRIDGE)
+    sent, replies, heard, back = rng.randbytes(12), rng.randbytes(12), [], []
+
+    async def device():
+        for reply in replies:
+            await spi_sensor(dut, [reply], heard)
+
+    async def listener():
+        for _ in replies:
+            await uart_listener(dut, back)
+
+    cocotb.start_soon(device())
+    cocotb.start_soon(listener())
+    await uart_talker(dut, sent)
+    await Timer(15 * BIT_PS, "ps")
+    assert heard == list(sent)
+    assert back == list(replies)
     assert await host.message(cm.status()) == [0x00, 0x0F, 0x0F]
