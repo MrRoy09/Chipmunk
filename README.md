@@ -19,6 +19,8 @@ UART, an SPI controller, an I2C controller, or several at once. No instructions 
 | `host/chipmunk.py` | named connections and formulas to register writes |
 | `test/fabric_config.py` | example: SPI, I2C and UART on one chip at once |
 | `test/ws2812_config.py` | example: a WS2812 LED strip, a protocol the units were not designed for |
+| `test/spi_target_config.py` | example: SPI target, up to 4 MHz |
+| `test/i2s_config.py` | example: I2S audio out, 16-bit stereo |
 | `test/*_tb.sv` | unit tests (iverilog); `test/test.py` tests the chip through its pins (cocotb) |
 | `src/uart_tx.sv`, `formal/` | a fixed UART transmitter with a proof; the reference for `uart_units_tb`, not on the chip |
 
@@ -33,7 +35,6 @@ make area          # logic loop check, cells and area (docker: hdlc/yosys)
 
 Current size (`make area`): about 281,000 um^2 before place and route, 23% of the 8x4 tiles.
 
-Not done yet: I2C repeated start and clock stretching; SPI and I2C target
-roles; timing at 60 MHz after layout.
+Not done yet: I2C repeated start and clock stretching; I2C target role; timing at 60 MHz after layout.
 
 Push to GitHub for the full flow: GDS, precheck, gate level test, viewer.

@@ -23,14 +23,14 @@ sim: test/.venv
 	test/.venv/bin/python -m cocotb_tools.check_results test/results.xml
 
 # One target per testbench, so `make -j4 unit` runs them side by side.
-UNIT_TESTS := cnt shr pin glue fifo fsm uart_units spi_units spi_burst i2c_units i2c_read ws2812 fabric crossbar
+UNIT_TESTS := cnt shr pin glue fifo fsm uart_units spi_units spi_burst i2c_units i2c_read ws2812 spi_target i2s fabric crossbar
 
 unit: $(UNIT_TESTS:%=unit-%)
 
 unit-%:
 	@mkdir -p test/sim_build
 	@iverilog -g2012 -s $*_tb -o test/sim_build/$*_tb src/fabric.sv $(UNITS) src/uart_tx.sv test/$*_tb.sv
-	@python3 test/$(if $(filter crossbar,$*),crossbar_map,$(if $(filter ws2812,$*),ws2812_config,fabric_config)).py > test/sim_build/$*.hex
+	@python3 $(if $(filter crossbar,$*),test/crossbar_map.py,$(firstword $(wildcard test/$*_config.py) test/fabric_config.py)) > test/sim_build/$*.hex
 	@vvp -n test/sim_build/$*_tb +cfg=test/sim_build/$*.hex
 
 test: lint unit sim
