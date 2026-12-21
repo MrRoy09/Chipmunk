@@ -4,7 +4,7 @@
     c.cnt(0, period=29, start="go0", en="glue2")
     c.glue(0, lambda tick, sck: sck ^ tick, "cnt0", "glue0")
     c.pin(0, out="glue0", oe="1")
-    c.writes()  -> [(address, byte), ...], pins switched on last
+    c.writes()  -> [(address, byte), ...], counters late, pins switched on last
     set_registers(c.writes())  -> SPI messages for the host port
 
 Signals: 0 1 cnt<0-7> (tick) shr<0-3> (dout) glue<0-15> fsm<0-1>.<0-3>
@@ -143,10 +143,12 @@ class Config:
             self._put(base + 4 * r, word, 3)
 
     def writes(self):
-        """Pin enables go last, so no pin drives before its logic has settled."""
-        def is_oe(a):
-            return 0x60 <= a < 0x80 and a % 4 == 2
-        return sorted(self.regs.items(), key=lambda w: (is_oe(w[0]), w[0]))
+        """Counters go after the rest: GLUE inputs not set yet listen to them, so a
+        running one makes half-written GLUEs pulse. Pin enables go last, so no pin
+        drives before its logic has settled."""
+        def turn(a):
+            return 2 if 0x60 <= a < 0x80 and a % 4 == 2 else a < 0x40
+        return sorted(self.regs.items(), key=lambda w: (turn(w[0]), w[0]))
 
 
 # ---- host port messages (src/host_port.sv): one list of bytes per CS-low period ----
