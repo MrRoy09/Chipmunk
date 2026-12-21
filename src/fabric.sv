@@ -54,11 +54,11 @@ module fabric (
   reg [4095:0] cfg;
   always_ff @(posedge clk) begin
     if (!rst_n)      cfg <= '0;
-    else begin
+    else if (cfg_we) begin
       // One address check per byte. Writing cfg[{cfg_addr, 3'b000}+:8] instead
       // builds two 4096-bit shifters, whose wires congest the whole chip.
       for (int i = 0; i < 512; i++)
-        if (cfg_we && cfg_addr == 9'(i)) cfg[8*i+:8] <= cfg_data;
+        if (cfg_addr == 9'(i)) cfg[8*i+:8] <= cfg_data;
     end
   end
 
