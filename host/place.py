@@ -15,7 +15,7 @@ from collections import Counter
 
 from chipmunk import Config
 
-PER_HALF = {"cnt": 6, "glue": 12, "shr": 2, "fsm": 1, "pin": 4, "out": 3, "in": 2}
+PER_HALF = {"cnt": 6, "glue": 12, "shr": 2, "fsm": 1, "small": 1, "pin": 4, "out": 3, "in": 2}
 SIGNAL = re.compile(r"(cnt|glue|shr|fsm|pin|in|go|txempty|rxfull)(\d+)")
 LANE = ("go", "txempty", "rxfull")  # numbered like the SHRs
 
@@ -68,6 +68,9 @@ class Protocol:
                 self.choice[u] = ["in", "pin"]
             elif kind == "pin" and u not in heard and str(pins[int(n)].get("oe")) == "1" and not pins[int(n)].get("open_drain"):
                 self.choice[u] = ["out", "pin"]
+        for kind, args, kw in self.calls:
+            if kind == "fsm" and len(args[2]) <= 8:
+                self.choice[f"fsm{args[0]}"] = ["small", "fsm"]
         # CNTs that count or start on their partner's tick have to stay next to it
         self.pairs = {args[0] // 2 for kind, args, kw in self.calls
                       if kind == "cnt" and f"cnt{args[0] ^ 1}" in (kw.get("start"), kw.get("en"))}
@@ -88,7 +91,7 @@ class Protocol:
             kind = next((k for k in self.choice[u] if free[k]), None)
             if kind is None:
                 return None
-            new[u] = f"{kind}{free[kind].pop()}"
+            new[u] = f"fsm{2 + free[kind].pop()}" if kind == "small" else f"{kind}{free[kind].pop()}"
         return new
 
     def add(self, chip, new):
@@ -114,7 +117,7 @@ def place(configs, seed=0, tries=200):
         for h in (0, 1):
             mine = {n: p for (n, p), at in zip(protocols.items(), halves) if at == h}
             total = sum((p.count for p in mine.values()), Counter())
-            if any(total[k] > PER_HALF[k] for k in ("cnt", "glue", "shr", "fsm", "pin")):
+            if any(total[k] > PER_HALF[k] for k in ("cnt", "glue", "shr", "fsm", "pin")) or total["fsm"] + total["small"] > 2:
                 break
             free = {k: set(range(n * h, n * (h + 1))) for k, n in PER_HALF.items()}
             # Those with CNT pairs and pins that go both ways first, while there is most choice.
@@ -135,6 +138,8 @@ def place(configs, seed=0, tries=200):
                 where[name] = new
                 for unit in new.values():
                     kind, n = re.fullmatch(r"([a-z]+)(\d+)", unit).groups()
+                    if kind == "fsm" and int(n) >= 2:
+                        kind, n = "small", int(n) - 2
                     free[kind].remove(int(n))
         if len(where) == len(protocols):
             return chip, where

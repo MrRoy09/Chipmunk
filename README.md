@@ -43,11 +43,11 @@ make formal        # bounded proof of uart_tx (docker: hdlc/formal:all)
 make area          # logic loop check, cells and area (docker: hdlc/yosys)
 ```
 
-Current size (`make area`): about 355,000 um^2 before place and route, 29% of the 8x4 tiles.
+Current size (`make area`): about 400,000 um^2 before place and route, 32% of the 8x4 tiles.
 
 What each protocol uses, out of the number on the chip (`python3 host/usage.py`):
 
-| Protocol | Pins (18) | CNT (12) | GLUE (24) | SHR (4) | FSM (2) | FSM states (32) | CRC (1) |
+| Protocol | Pins (18) | CNT (12) | GLUE (24) | SHR (4) | FSM (4) | FSM states (48) | CRC (1) |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | UART send | 1 | 1 | - | 1 | - | - | - |
 | UART receive | 1 | 2 | 3 | 1 | - | - | - |
@@ -65,7 +65,7 @@ What each protocol uses, out of the number on the chip (`python3 host/usage.py`)
 | UART to SPI bridge, both ways | 6 | 6 | 12 | 3 | - | - | - |
 
 Pins are 8 both ways, 6 out only and 4 in only. Any two of the 13 single protocols fit at once,
-85% of the sets of three and 56% of the sets of four (`python3 test/protocols.py`).
+94% of the sets of three and 75% of the sets of four (`python3 test/protocols.py`).
 
 All of these run in simulation; none has been tried on a real device yet.
 

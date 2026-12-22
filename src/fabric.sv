@@ -1,7 +1,8 @@
 // The units, the crossbar between them, and the registers the host writes.
 //
 // Two identical halves, each with 4 PIN, 3 OUT, 2 IN, 6 CNT, 2 SHR (each with a TX
-// and an RX FIFO), 12 GLUE and 1 FSM, and one CRC that listens to half 0 and is heard
+// and an RX FIFO), 12 GLUE and 2 FSM (of 16
+// and 8 rows), and one CRC that listens to half 0 and is heard
 // by both. OUT and IN are pins that only go one way; an IN is a PIN that never drives.
 // The crossbar is one mux per unit input, with a 6-bit select:
 //   - most inputs choose from a short list of signals in their own half
@@ -20,7 +21,8 @@
 //   0A0 + o    OUT o   out
 //   0B0        CRC     0-1 poly, 2 {invert, ones}, 3 clear, 4 en, 5 send, 6 din
 //   100 + 8g   GLUE g  0-1 lut, 2-5 inputs 0-3
-//   200 + 80f  FSM f   4r+0..2 row r, 40-47 inputs 0-7
+//   200 + 80f  FSM f   4r+0..2 row r, 40-47 inputs 0-7 (f = 0, 1: 16 rows)
+//   250 + 80f  FSM f+2 4r+0..2 row r, 20-27 inputs 0-7 (8 rows)
 //
 // TX FIFO s is popped by SHR s's load; the bytes use fixed wires.
 // With link set, TX FIFO s takes its bytes from RX FIFO `from` instead of the host,
@@ -76,7 +78,7 @@ module fabric (
 
   // level, rise and fall, per half: 4 PINs, then 2 INs
   wire [11:0] tick, level, rise, fall;
-  wire [ 7:0] fsm_out;
+  wire [ 7:0] fsm_out, small_out;  // FSM 0-1, FSM 2-3
   wire [ 3:0] dout;
   wire [23:0] y;
   wire crc_out, crc_zero;
@@ -89,7 +91,7 @@ module fabric (
   localparam logic [63:0] RISE  = 64'h3F << 22;
   localparam logic [63:0] FALL  = 64'h3F << 28;
   localparam logic [63:0] LEVEL = 64'h3F << 34;
-  localparam logic [63:0] FSM   = 64'hF << 40;
+  localparam logic [63:0] FSM   = (64'hF << 40) | (64'hF << 52);
   localparam logic [63:0] DOUT  = 64'h3 << 44;
   localparam logic [63:0] EMPTY = 64'h3 << 46;
   localparam logic [63:0] FULL  = 64'h3 << 48;
@@ -100,11 +102,11 @@ module fabric (
   // ---- what a GLUE can hear, by GLUE numbering ----
   wire [65:0] heard[2];
   for (genvar h = 0; h < 2; h++) begin : g_half
-    assign half[h] = {12'b0, crc_zero, crc_out, rx_full[2*h+:2], tx_empty[2*h+:2],
+    assign half[h] = {8'b0, small_out[4*h+:4], crc_zero, crc_out, rx_full[2*h+:2], tx_empty[2*h+:2],
                       dout[2*h+:2], fsm_out[4*h+:4],
                       level[6*h+:6], fall[6*h+:6], rise[6*h+:6], go[2*h+:2], tick[6*h+:6],
                       y[12*h+:12], 1'b1, 1'b0};
-    assign heard[h] = {4'b0, crc_zero, crc_out, y[12*(1-h)+:12], go[2*h+:2],
+    assign heard[h] = {small_out[4*h+:4], crc_zero, crc_out, y[12*(1-h)+:12], go[2*h+:2],
                        rx_full[2*h+:2], tx_empty[2*h+:2], fall[6*h+:6], rise[6*h+:6], level[6*h+:6],
                        fsm_out[4*h+:4], y[12*h+:12], dout[2*h+:2], tick[6*h+:6]};
   end
@@ -204,6 +206,20 @@ module fabric (
                           cfg[8*(BASE+'h40+k)+:6]);
     end
     fsm u (.clk, .rst_n, .rows, .in, .out(fsm_out[4*f+:4]));
+  end
+
+  for (genvar f = 0; f < 2; f++) begin : g_small
+    localparam int BASE = 'h250 + 'h80 * f;
+    wire [8*18-1:0] rows;
+    wire [7:0] in;
+    for (genvar r = 0; r < 8; r++) begin : g_row
+      assign rows[18*r+:18] = cfg[8*(BASE+4*r)+:18];
+    end
+    for (genvar k = 0; k < 8; k++) begin : g_sel
+      assign in[k] = pick(half[f] & (GLUE | TICK | GO | RISE | FALL | LEVEL | EMPTY | FULL | ZERO),
+                          cfg[8*(BASE+'h20+k)+:6]);
+    end
+    fsm #(.ROWS(8)) u (.clk, .rst_n, .rows, .in, .out(small_out[4*f+:4]));
   end
 
   wire [55:0] rc = cfg[8*'h0B0+:56];

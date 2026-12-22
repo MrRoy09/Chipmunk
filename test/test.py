@@ -817,3 +817,36 @@ async def test_four_dmx_nec_spi_target_uart_receive(dut):
         assert await four.read("spi_target", 8) == sent
         assert await four.read("uart_receive", 4) == letters
         await four.nothing_left()
+
+
+@cocotb.test(timeout_time=12, timeout_unit="ms")
+async def test_four_with_an_fsm_each(dut):
+    """WS2812, DMX, NEC (again 112 times too fast) and I2C, which needs one of the big FSMs."""
+    rng = random.Random(12)
+    four = Four(dut, "ws2812", "dmx", "nec", "i2c")
+    T = 300
+    for old, period in ((0, T - 1), (3, 10)):
+        a = 8 * int(four.where["nec"][f"cnt{old}"][3:])
+        four.chip.regs[a], four.chip.regs[a + 1] = period & 0xFF, period >> 8
+    await four.start()
+    for _ in range(2):
+        colours, levels = list(rng.randbytes(6)), list(rng.randbytes(5))
+        i2c_out = [0x48 << 1, *rng.randbytes(3)]
+        address, command = rng.randbytes(2)
+        remote = [address, 255 - address, command, 255 - command]
+        strip, lit, seen, i2c_heard = [], [], [], []
+        await four.push("ws2812", colours)
+        await four.push("nec", remote)
+        await four.push("i2c", i2c_out)
+        partners = [cocotb.start_soon(t) for t in (
+            led_strip(dut, 6, strip, *four.wires("ws2812", 0)),
+            lights(dut, 6, lit, *four.wires("dmx", 0)),
+            infrared(dut, seen, *four.wires("nec", 0), T * CLK_PS),
+            i2c_sensor(dut, 0x48, i2c_heard, four.wires("i2c", 4, 5)))]
+        await four.go("ws2812", "dmx", "nec", "i2c")
+        await four.push("dmx", [0] + levels)
+        await four.finish(partners)
+        await Timer(50, "us")
+        assert strip == colours and lit == [0] + levels and seen == remote and i2c_heard == i2c_out
+        assert await four.read("i2c", 4) == i2c_out
+        await four.nothing_left()

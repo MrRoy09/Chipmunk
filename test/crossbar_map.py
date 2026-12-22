@@ -15,7 +15,7 @@ for kind in HEARD:
         half, place = divmod(n, 6)
         names.append((f"pin{4 * half + place}.{kind}" if place < 4 else f"in{2 * half + place - 4}.{kind}")
                      if kind in ("level", "rise", "fall") else f"fsm{n // 4}.{n % 4}" if kind == "fsm" else f"{kind}{n}")
-names += ["crc", "crczero"]
+names += ["crc", "crczero"] + [f"fsm{f}.{k}" for f in (2, 3) for k in range(4)]
 
 # (port, unit, units per half, register address), in the order crossbar_tb.sv gathers them
 ports = [("cnt.start", c, 6, 8 * c + 4) for c in range(12)]
@@ -26,6 +26,7 @@ ports += [("pin.out", p, 4, 0x81 + 4 * p) for p in range(8)]
 ports += [("pin.oe", p, 4, 0x82 + 4 * p) for p in range(8)]
 ports += [("pin.out", o, 3, 0xA0 + o) for o in range(6)]
 ports += [("fsm.in", f, 1, 0x240 + 0x80 * f + k) for f in range(2) for k in range(8)]
+ports += [("fsm.in", f, 1, 0x270 + 0x80 * f + k) for f in range(2) for k in range(8)]
 
 cfg = Config()
 rows = []
@@ -46,7 +47,7 @@ for g in range(24):
             hears[glue_index(g // 12, name)] = names.index(name)
         except ValueError:
             pass
-    assert sorted(hears) == list(range(62))
+    assert sorted(hears) == list(range(66))
     for k in range(4):
         rows.append((0x102 + 8 * g + k, {glue_select(k, i): n for i, n in hears.items() if k in PAIRS[i % 6]}))
 for i, port in enumerate(("clear", "en", "send", "din")):

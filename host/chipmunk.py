@@ -7,11 +7,11 @@
     c.writes()  -> [(address, byte), ...], in a safe order: pins switched on last
     set_registers(c.writes())  -> SPI messages for the host port
 
-Signals: 0 1 cnt<0-11> (tick) shr<0-3> (dout) glue<0-23> fsm<0-1>.<0-3>
+Signals: 0 1 cnt<0-11> (tick) shr<0-3> (dout) glue<0-23> fsm<0-3>.<0-3>
 pin<0-7>.level/.rise/.fall in<0-3>.level/.rise/.fall txempty<0-3> rxfull<0-3> go<0-3>
 crc crczero
 
-The chip has two identical halves. Half 0 has CNT 0-5, SHR 0-1, GLUE 0-11, FSM 0, PIN 0-3,
+The chip has two identical halves. Half 0 has CNT 0-5, SHR 0-1, GLUE 0-11, FSM 0 and 2, PIN 0-3,
 OUT 0-2, IN 0-1, go 0-1 and the inputs of the CRC; half 1 has the rest. A GLUE hears its
 own half, the GLUEs of the other half, and the CRC; every other input only its own half.
 The register map and select numbers mirror src/fabric.sv.
@@ -24,8 +24,9 @@ import re
 # name -> (first select, how many per half)
 HALF = {"glue": (2, 12), "cnt": (14, 6), "go": (20, 2), "rise": (22, 6), "fall": (28, 6),
         "level": (34, 6), "fsm": (40, 4), "shr": (44, 2), "txempty": (46, 2), "rxfull": (48, 2),
-        "crc": (50, 1), "crczero": (51, 1)}
-# The order in which a GLUE numbers its own half; then come the other half's GLUEs and the CRC.
+        "crc": (50, 1), "crczero": (51, 1), "small": (52, 4)}  # small: FSM 2 and 3, 8 rows
+# The order in which a GLUE numbers its own half; then come the other half's GLUEs,
+# the CRC and the small FSM of its own half.
 HEARD = ["cnt", "shr", "glue", "fsm", "level", "rise", "fall", "txempty", "rxfull", "go"]
 SINGLE = {"crc", "crczero"}  # one of these on the chip, offered to both halves
 PAIRS = [(0, 1), (2, 3), (0, 2), (1, 3), (0, 3), (1, 2)]
@@ -55,8 +56,8 @@ def parse(name):
         if n >= {"pin": 8, "in": 4}[m[1]]:
             raise ValueError(f"no such signal {name!r}")
         n = 6 * (n // 4) + n % 4 if m[1] == "pin" else 6 * (n // 2) + 4 + n % 2
-    elif m := re.fullmatch(r"fsm([01])\.([0-3])", name):
-        kind, n = "fsm", 4 * int(m[1]) + int(m[2])
+    elif m := re.fullmatch(r"fsm([0-3])\.([0-3])", name):
+        kind, n = "fsm" if m[1] < "2" else "small", 4 * (int(m[1]) % 2) + int(m[2])
     elif m := re.fullmatch(r"(cnt|shr|glue|txempty|rxfull|go)(\d+)", name):
         kind, n = m[1], int(m[2])
     elif name in SINGLE:
@@ -81,6 +82,8 @@ def glue_index(half, name):
         return first + n % 12
     if kind in SINGLE:
         return first + 12 + (kind == "crczero")
+    if kind == "small" and n // 4 == half:
+        return first + 14 + n % 4
     raise ValueError(f"{name} is in the other half, go through a GLUE there")
 
 
@@ -120,7 +123,7 @@ class Config:
         kind, n = parse(name)
         first, count = HALF[kind]
         own = {"cnt.start": "cnt", "cnt.en": "cnt", "shr.din": "shr"}.get(port)
-        ok = kind in OFFERS[port]
+        ok = ("fsm" if kind == "small" else kind) in OFFERS[port]
         if kind == own:
             ok = n == unit ^ 1 and (port != "cnt.en" or unit % 2 == 1)
         if not ok:
@@ -186,13 +189,14 @@ class Config:
     @kept
     def fsm(self, f, inputs, rows):
         """rows: state -> (wait for, next, outputs) or (wait for, check, yes, no, outputs).
-        Signals are named as in inputs; outputs is a 4-bit number, bit k = fsm<f>.<k>."""
-        base = 0x200 + 0x80 * f
+        Signals are named as in inputs; outputs is a 4-bit number, bit k = fsm<f>.<k>.
+        FSM 0 and 1 have 16 rows, FSM 2 and 3 have 8."""
+        base, most, sel = (0x200 + 0x80 * f, 16, 0x40) if f < 2 else (0x250 + 0x80 * (f - 2), 8, 0x20)
         states = list(rows)
-        if len(inputs) > 8 or len(states) > 16:
-            raise ValueError("an FSM has 8 inputs and 16 rows")
+        if len(inputs) > 8 or len(states) > most:
+            raise ValueError(f"FSM {f} has 8 inputs and {most} rows")
         for k in range(8):
-            self._put(base + 0x40 + k, self._local("fsm.in", f, 1, inputs[k]) if k < len(inputs) else 0)
+            self._put(base + sel + k, self._local("fsm.in", f % 2, 1, inputs[k]) if k < len(inputs) else 0)
         for r, state in enumerate(states):
             row = rows[state]
             wait, check, yes, no, out = row if len(row) == 5 else (row[0], row[0], row[1], row[1], row[2])

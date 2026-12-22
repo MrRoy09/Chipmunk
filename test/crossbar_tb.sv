@@ -4,7 +4,7 @@
 `timescale 1ns / 1ps
 
 module crossbar_tb;
-  localparam int N = 178, V = 98;  // inputs, signals
+  localparam int N = 194, V = 106;  // inputs, signals
   reg clk = 0, rst_n = 0, cfg_we = 0;
   reg [9:0] cfg_addr = 0;
   reg [7:0] cfg_data = 0;
@@ -35,10 +35,12 @@ module crossbar_tb;
   end
   assign got[69:62] = dut.g_fsm[0].u.in;
   assign got[77:70] = dut.g_fsm[1].u.in;
+  assign got[85:78] = dut.g_small[0].u.in;
+  assign got[93:86] = dut.g_small[1].u.in;
   for (genvar i = 0; i < 24; i++) begin : g24
-    assign got[78+4*i+:4] = dut.g_glue[i].u.in;
+    assign got[94+4*i+:4] = dut.g_glue[i].u.in;
   end
-  assign got[177:174] = {dut.u_crc.din, dut.u_crc.send, dut.u_crc.en, dut.u_crc.clear};
+  assign got[193:190] = {dut.u_crc.din, dut.u_crc.send, dut.u_crc.en, dut.u_crc.clear};
 
   task drive(input [V-1:0] value);
     begin
@@ -54,6 +56,7 @@ module crossbar_tb;
       force dut.rx_full = v[91:88];
       force dut.crc_out = v[96];
       force dut.crc_zero = v[97];
+      force dut.small_out = v[105:98];
       #1;
     end
   endtask
