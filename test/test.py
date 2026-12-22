@@ -25,7 +25,15 @@ from i2s_config import c as I2S  # noqa: E402
 from onewire_config import c as ONEWIRE  # noqa: E402
 from place import place  # noqa: E402
 from protocols import PROTOCOLS  # noqa: E402
+import dshot_config  # noqa: E402
+import ethernet_config  # noqa: E402
+import hx711_config  # noqa: E402
+import i2c_target_config  # noqa: E402
+import jtag_config  # noqa: E402
 import ps2_config  # noqa: E402
+import wave_config  # noqa: E402
+import waves  # noqa: E402
+import wiegand_config  # noqa: E402
 from spi_target_config import c as SPI_TARGET  # noqa: E402
 from ws2812_config import c as WS2812  # noqa: E402
 
@@ -925,3 +933,255 @@ async def test_lane_4_commands(dut):
     assert await status() == [0x00, 0x0F, 0x0F, 0x04]
     await host.message(cm.clear_rx(4))
     assert await status() == [0x00, 0x0F, 0x0F, 0x05]
+
+
+# ---- a debugger, a motor, a card reader and scales ----
+
+async def jtag_chip(dut, idcode, wires):
+    """A TAP with a 4-bit instruction register: IDCODE (after reset) and BYPASS (all ones)."""
+    tck, tdi, tdo, tms = (getattr(dut, wires[0]), getattr(dut, wires[1]), wires[2], getattr(dut, wires[3]))
+    step = {  # state: next for TMS 0, for TMS 1
+        "reset": ("idle", "reset"), "idle": ("idle", "select dr"),
+        "select dr": ("capture dr", "select ir"), "capture dr": ("shift dr", "exit1 dr"),
+        "shift dr": ("shift dr", "exit1 dr"), "exit1 dr": ("pause dr", "update dr"),
+        "pause dr": ("pause dr", "exit2 dr"), "exit2 dr": ("shift dr", "update dr"),
+        "update dr": ("idle", "select dr"),
+        "select ir": ("capture ir", "reset"), "capture ir": ("shift ir", "exit1 ir"),
+        "shift ir": ("shift ir", "exit1 ir"), "exit1 ir": ("pause ir", "update ir"),
+        "pause ir": ("pause ir", "exit2 ir"), "exit2 ir": ("shift ir", "update ir"),
+        "update ir": ("idle", "select dr")}
+    state, bypass, reg, length = "pause dr", True, 0, 1
+    while True:
+        await RisingEdge(tck)
+        if state == "capture dr":
+            reg, length = (0, 1) if bypass else (idcode, 32)
+        elif state == "capture ir":
+            reg, length = 1, 4
+        elif state in ("shift dr", "shift ir"):
+            reg = reg >> 1 | int(tdi.value) << (length - 1)
+        state = step[state][int(tms.value)]
+        if state == "reset":
+            bypass = False
+        elif state == "update ir":
+            bypass = reg == 15
+        await FallingEdge(tck)
+        await Timer(20, "ns")
+        drive(dut, tdo, reg & 1 if state in ("shift dr", "shift ir") else 1)
+
+
+async def scales(dut, value, wires):
+    sck, data = getattr(dut, wires[0]), wires[1]
+    drive(dut, data, 0)
+    for i in range(25):
+        await RisingEdge(sck)
+        await Timer(100, "ns")
+        drive(dut, data, value >> (23 - i) & 1 if i < 24 else 1)
+
+
+async def card_reader(dut, number, bits, wires):
+    for i in range(bits - 1, -1, -1):
+        wire = wires[number >> i & 1]
+        drive(dut, wire, 0)
+        await Timer(20, "us")
+        drive(dut, wire, 1)
+        await Timer(80, "us")
+
+
+async def motor_controller(dut, frames, wire):
+    line = getattr(dut, wire)
+    while True:
+        bits = 0
+        for _ in range(16):
+            await RisingEdge(line)
+            start = cocotb.utils.get_sim_time("ns")
+            await FallingEdge(line)
+            bits = bits << 1 | (cocotb.utils.get_sim_time("ns") - start > 900)
+        frames.append([bits >> 8, bits & 0xFF])
+
+
+@cocotb.test(timeout_time=15, timeout_unit="ms")
+async def test_jtag_dshot_wiegand_hx711(dut):
+    four = Four(dut, "jtag", "wiegand", "hx711", "dshot")
+    await four.start()
+    # The two JTAG queues are the lanes of its two SHRs.
+    tdi, tms = (int(four.where["jtag"][s][3:]) for s in ("shr0", "shr1"))
+    wires = four.wires("jtag", 0, 1, 2, 3)
+    sensor, reader, motor = four.wires("hx711", 0, 1), four.wires("wiegand", 4, 5), four.wires("dshot", 0)[0]
+    for w in (sensor[1], *reader):
+        drive(dut, w, 1)
+        await Timer(100, "ns")
+    idcode, number, weight, frames = 0x4BA00477, 0x2F6C0E5, -123456, []
+    cocotb.start_soon(jtag_chip(dut, idcode, wires))
+    cocotb.start_soon(motor_controller(dut, frames, motor))
+    card = cocotb.start_soon(card_reader(dut, number, 26, reader))
+    scale = cocotb.start_soon(scales(dut, weight & 0xFFFFFF, sensor))
+
+    async def scan(*args, **kwargs):
+        a, b, start = jtag_config.scan(*args, **kwargs)
+        await four.host.message(cm.push(tms, a))
+        await four.host.message(cm.push(tdi, b))
+        await four.host.message(cm.go(tdi))
+        await Timer(1700 * len(a), "ns")
+        return jtag_config.answer(await four.host.read(tdi, len(a)), start, args[0])
+
+    assert await scan(32, reset=True) == idcode
+    await four.push("dshot", dshot_config.frame(1046))
+    await four.go("hx711", "dshot")
+    assert await scan(4, 0b1111, instruction=True) == 0b0001  # every chip answers ...01
+    assert await scan(33, 0x12345678) == 0x12345678 << 1      # BYPASS: one clock late
+    await four.push("dshot", dshot_config.frame(0))
+    await four.go("dshot")
+    await scale
+    await card
+    await Timer(5100, "us")
+    assert frames == [dshot_config.frame(1046), dshot_config.frame(0)]
+    assert hx711_config.parse(await four.read("hx711", 3)) == weight
+    assert wiegand_config.parse(await four.read("wiegand", 4)) == number
+    await four.nothing_left()
+
+
+# ---- Ethernet out and an I2C target, with a fast host ----
+
+async def ethernet_bytes(dut, wires, count):
+    """Bits from the level in the second half of each, timed from the first edge."""
+    p, n = (getattr(dut, w) for w in wires)
+    await RisingEdge(n)  # the first bit is a 1: low, then high
+    await Timer(75, "ns")
+    data = []  # 6 clocks to a bit
+    for _ in range(count):
+        byte = 0
+        for i in range(8):
+            assert int(p.value) != int(n.value), f"no signal in bit {i} of byte {len(data)}"
+            byte |= int(p.value) << i
+            await Timer(6 * CLK_PS, "ps")
+        data.append(byte)
+    return data
+
+
+async def i2c_write(dut, address, data, wires):
+    """A 400 kHz controller. True if every byte was acknowledged."""
+    scl, sda = wires
+
+    async def bit(level):
+        await Timer(500, "ns")
+        drive(dut, sda, None if level else 0)
+        await Timer(800, "ns")
+        drive(dut, scl, 1)
+        await Timer(600, "ns")
+        seen = int(getattr(dut, sda).value)
+        drive(dut, scl, 0)
+        await Timer(100, "ns")
+        return seen
+
+    drive(dut, sda, 0)
+    await Timer(700, "ns")
+    drive(dut, scl, 0)
+    answers = []
+    for byte in (address << 1, *data):
+        for i in range(7, -1, -1):
+            await bit(byte >> i & 1)
+        answers.append(await bit(1))
+    await Timer(500, "ns")
+    drive(dut, sda, 0)
+    await Timer(700, "ns")
+    drive(dut, scl, 1)
+    await Timer(700, "ns")
+    drive(dut, sda, None)
+    return not any(answers)
+
+
+@cocotb.test(timeout_time=5, timeout_unit="ms")
+async def test_ethernet_i2c_target(dut):
+    """The host has to push at 10 Mbit/s here, no faster and no slower: a 10 MHz SPI clock."""
+    four = Four(dut, "ethernet", "i2c_target")
+    await four.start()
+    four.host.half = 50_010  # 0.02% slow, as real clocks may be
+    scl, sda = four.wires("i2c_target", 2, 3)
+    drive(dut, scl, 1)
+    rng = random.Random(11)
+    for size in (46, 1500):
+        frame = ethernet_config.frame([0xFF] * 6, [2, 0, 0, 0, 0, 1], 0x0800, rng.randbytes(size))
+        told = list(rng.randbytes(7))
+        heard = cocotb.start_soon(ethernet_bytes(dut, four.wires("ethernet", 0, 1), len(frame)))
+        writer = cocotb.start_soon(i2c_write(dut, 0x42, told, (scl, sda)))
+        await four.push("ethernet", frame[:8])
+        await four.go("ethernet")
+        await four.push("ethernet", frame[8:])
+        assert await heard == frame
+        assert await writer, "not acknowledged"
+        assert await four.read("i2c_target", 7) == told
+        await Timer(10, "us")
+    await four.nothing_left()
+
+
+# ---- slow codes: host/waves.py, out through the player and back in through the recorder ----
+
+async def follow(dut, flicker):
+    """in2 hears p0. While flicker["ns"] is set, as an infrared receiver module does: low while
+    p0 changes at least that often."""
+    while True:
+        level = int(dut.p0.value)
+        drive(dut, "in2", 0 if flicker["ns"] and level else level or bool(flicker["ns"]))
+        edge = await First(up := RisingEdge(dut.p0), FallingEdge(dut.p0))
+        if flicker["ns"] and edge is up:
+            drive(dut, "in2", 0)
+            while await First(again := RisingEdge(dut.p0), Timer(flicker["ns"], "ns")) is again:
+                pass
+
+
+async def cec_receiver(dut, bits):
+    """Pulls the last bit of every 10 low for longer, which is the acknowledge. Cells of 1 us."""
+    await RisingEdge(dut.p0)  # the end of the start bit
+    for i in range(bits):
+        await FallingEdge(dut.p0)
+        if i % 10 == 9:
+            drive(dut, "p0", 0)
+            await Timer(15, "us")
+            drive(dut, "p0", None)
+
+
+async def through(dut, levels, rest, cell, listen, quiet=32, **mode):
+    c = cm.Config()
+    wave_config.player(c, cell, rest=rest, **mode)
+    wave_config.recorder(c, listen, quiet)
+    await reset(dut)
+    host = Host(dut, 65_000)
+    await host.configure(c)
+    await ClockCycles(dut.clk, (quiet + 30) * max(cell, listen))  # a recording of the setup itself is over
+    await Timer(1, "us")
+    await host.message(cm.clear_rx(2))
+    data, recorded, idle = waves.pack(levels, rest), [], 0
+    await host.message(cm.push(0, data[:8]))
+    del data[:8]
+    while idle < 6:
+        reply = await host.message(cm.status())
+        if data and not reply[1] & 1 << 4:  # room in TX FIFO 0
+            await host.message(cm.push(0, [data.pop(0)]))
+        if not reply[2] & 1 << 2:  # something in RX FIFO 2
+            recorded += await host.read(2, 1)
+            idle = 0
+        elif not data:
+            idle += 1
+            await ClockCycles(dut.clk, 6 * listen)
+    return waves.unpack(recorded)
+
+
+@cocotb.test(timeout_time=25, timeout_unit="ms")
+async def test_waves(dut):
+    """RC-5 and HDMI-CEC run faster than real to save time. SENT runs 4 times slower, because this
+    test host asks for one byte at a time and cannot keep up with a recording at 2 Mbit/s."""
+    await reset(dut)
+    flicker = {"ns": 900}
+    cocotb.start_soon(follow(dut, flicker))
+    got = await through(dut, waves.rc5(5, 0x35, 1), 0, 240, 240, carrier=20)
+    assert waves.rc5_read(got) == (5, 0x35, 1)
+    flicker["ns"] = None
+    nibbles = [1, 15, 0, 7, 12, 3]
+    got = await through(dut, waves.sent(9, nibbles), 1, 4 * waves.SENT_CELL, 4 * waves.SENT_LISTEN, quiet=400)
+    assert waves.sent_read(got) == [(9, nibbles)]
+    acks = cocotb.start_soon(cec_receiver(dut, 20))
+    got = await through(dut, waves.cec([0x4F, 0x36]), 1, 60, 60, quiet=50, open_drain=1)
+    assert waves.cec_read(got) == ([0x4F, 0x36], True)
+    await acks
+    got = await through(dut, waves.hdlc(b"\xff\x00\x7e~chip", nrzi=True), 1, 120, 120)
+    assert waves.hdlc_read(got, nrzi=True) == [list(b"\xff\x00\x7e~chip")]

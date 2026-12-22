@@ -34,6 +34,19 @@ UART, an SPI controller, an I2C controller, or several at once. No instructions 
 | `test/dht22_config.py` | example: DHT22 or DHT11 temperature and humidity sensor |
 | `test/rs485_config.py` | example: RS-485 sender that switches its driver, for Modbus RTU |
 | `test/dali_config.py` | example: DALI lighting control out |
+| `test/jtag_config.py` | example: JTAG controller, to program and debug chips |
+| `test/lin_config.py` | example: LIN commander, sends and hears the answers |
+| `test/dcc_config.py` | example: DCC model railway control out |
+| `test/hx711_config.py` | example: HX711 amplifier for scales |
+| `test/nec_listen_config.py` | example: NEC infrared remote control in |
+| `test/i2c_target_config.py` | example: I2C target, the chip as a sensor or memory |
+| `test/swd_config.py` | example: SWD, to debug ARM chips |
+| `test/mdio_config.py` | example: MDIO, to set up Ethernet chips |
+| `test/ethernet_config.py` | example: 10BASE-T Ethernet out, with link pulses |
+| `test/ssi_config.py` | example: SSI absolute encoder |
+| `test/quadrature_config.py` | example: quadrature encoder, counts steps both ways |
+| `test/servo_config.py` | example: hobby servo |
+| `test/wave_config.py` | example: plays and records any slow wave; `host/waves.py` has RC-5, SENT, HDMI-CEC and HDLC |
 | `test/protocols.py` | every protocol by itself, for `place.py`; run it to count which sets fit |
 | `host/usage.py` | counts the units each protocol uses (the table below) |
 | `test/*_tb.sv` | unit tests (iverilog); `test/test.py` tests the chip through its pins (cocotb) |
@@ -72,15 +85,48 @@ What each protocol uses, out of the number on the chip (`python3 host/usage.py`)
 | DHT22 / DHT11 sensor | 1 | 4 | 4 | 1 | - | - | - |
 | RS-485 / Modbus out | 2 | 2 | 3 | 1 | - | - | - |
 | DALI lighting out | 1 | 2 | 7 | 1 | 1 | 5 | - |
+| JTAG controller | 4 | 2 | 6 | 2 | - | - | - |
+| LIN commander, sending | 1 | 2 | 2 | 1 | 1 | 3 | - |
+| LIN commander, hearing the bus | 1 | 2 | 3 | 1 | - | - | - |
+| DCC model railway out | 1 | 2 | 3 | 1 | 1 | 4 | - |
+| HX711 scales | 2 | 3 | 6 | 1 | - | - | - |
+| NEC infrared in | 1 | 4 | 4 | 1 | - | - | - |
+| SWD debug port | 2 | 2 | 9 | 2 | - | - | - |
+| MDIO to an Ethernet chip | 2 | 2 | 9 | 2 | - | - | - |
+| SSI encoder | 2 | 2 | 6 | 1 | - | - | - |
+| Quadrature encoder | 2 | - | 7 | 1 | - | - | - |
+| Hobby servo | 1 | 3 | 3 | - | - | - | - |
+| 10BASE-T Ethernet out | 2 | 6 | 12 | 1 | - | - | - |
+| I2C target | 2 | 1 | 12 | 1 | 1 | 16 | - |
+| Wave player: RC-5, SENT, HDMI-CEC, HDLC out | 1 | 2 | 3 | 1 | - | - | - |
+| Wave recorder: RC-5, SENT, HDMI-CEC, HDLC in | 1 | 3 | 6 | 1 | - | - | - |
 | UART to SPI bridge, both ways | 6 | 6 | 12 | 3 | - | - | - |
 
 Pins are 8 both ways, 6 out only and 4 in only. The units sit in two equal halves and a smaller
 third block, which borrows its pins from the halves, and a protocol has to fit in one of the
-three. Any two of the 18 single protocols fit at once, 815 of the 816 sets of three, and about 98%
-of the sets of four and 94% of the sets of five, from 300 random ones (`python3 test/protocols.py`).
+three. Any two of the 32 single protocols fit at once. Of 150 random sets each, 97% of the
+sets of three fit, 85% of the sets of four and 35% of the sets of five. There are 5 SHRs, and
+JTAG, SWD, MDIO and LIN need two each; Ethernet and the I2C target fill all 12 GLUEs of a half (`python3 test/protocols.py`).
 
 All of these run in simulation; none has been tried on a real device yet.
 
-Not done yet: I2C repeated start and clock stretching; I2C target role.
+Not done yet: I2C controller repeated start and clock stretching.
+
+### Not supported
+
+Protocols that other chips of this kind offer, or that people ask for, and why this one does not:
+
+| Protocol | Why not |
+| --- | --- |
+| USB, as a working device or host | an answer is due within about 5 us of a packet; nothing on the chip can check the packet and choose the answer, and the host is too slow |
+| 10BASE-T Ethernet in | not worked out: finding the bits takes a clock that follows the edges at 6 clocks per bit |
+| 100 Mbit/s Ethernet, USB high speed, HDMI, RMII | faster than a 60 MHz chip can go |
+| QSPI, SD cards in 4-bit mode, LPC, parallel buses | an SHR handles one wire, and 4 or 8 of them would have to run in step |
+| CAN FD | its checksums have 17 and 21 bits, the CRC has 16; the rate also changes inside a frame |
+| CAN, as a full node | sending and listening work, but nothing sends the acknowledge or gives way to another sender |
+| ARINC 429, MIL-STD-1553 | two wires with three levels between them; the wave player has one wire |
+| S/PDIF | 48 kHz needs 9.77 clocks per cell, and a CNT only counts whole clocks |
+| I3C | the change from open drain to push-pull inside a frame has not been tried |
+| Radio, RFID and wireless charging | not tried; they need an analog front end |
 
 Push to GitHub for the full flow: GDS, precheck, gate level test, viewer.

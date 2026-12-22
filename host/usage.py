@@ -35,6 +35,21 @@ NAMES = {
     ("dht22", (0,)): "DHT22 / DHT11 sensor",
     ("rs485", (0, 1)): "RS-485 / Modbus out",
     ("dali", (0,)): "DALI lighting out",
+    ("jtag", (0, 1, 2, 3)): "JTAG controller",
+    ("lin", (0,)): "LIN commander, sending",
+    ("lin", ("in0",)): "LIN commander, hearing the bus",
+    ("dcc", (0,)): "DCC model railway out",
+    ("hx711", (0, 1)): "HX711 scales",
+    ("nec_listen", ("in0",)): "NEC infrared in",
+    ("swd", (0, 1)): "SWD debug port",
+    ("mdio", (0, 1)): "MDIO to an Ethernet chip",
+    ("ssi", (0, 1)): "SSI encoder",
+    ("quadrature", (0, 1)): "Quadrature encoder",
+    ("servo", (0,)): "Hobby servo",
+    ("ethernet", (0, 1)): "10BASE-T Ethernet out",
+    ("i2c_target", (2, 3)): "I2C target",
+    ("wave", (0,)): "Wave player: RC-5, SENT, HDMI-CEC, HDLC out",
+    ("wave", ("in2",)): "Wave recorder: RC-5, SENT, HDMI-CEC, HDLC in",
     ("bridge", (0, 1, 2, 3, 6, "in0")): "UART to SPI bridge, both ways",
 }
 
@@ -55,10 +70,12 @@ class Recorder(chipmunk.Config):
         kind, n = chipmunk.parse(str(name))
         kind = {"txempty": "shr", "rxfull": "shr",
                 "crczero": "crc"}.get(kind, kind)
-        self.wires.append((self.unit, (kind, n // 4 if kind == "fsm" else n)))
+        if kind in ("fsm", "small"):  # small: FSM 2 to 4
+            kind, n = "fsm", n // 4 + (2 if kind == "small" else 0)
+        self.wires.append((self.unit, (kind, n)))
 
     def _local(self, port, unit, per_half, name):
-        self.unit = (port.split(".")[0], unit)
+        self.unit = ("fsm", self.now) if port == "fsm.in" else (port.split(".")[0], unit)
         self._connect(name)
         return super()._local(port, unit, per_half, name)
 
@@ -74,7 +91,7 @@ class Recorder(chipmunk.Config):
             self.wires.append((("shr", s), ("shr", link)))
 
     def fsm(self, f, inputs, rows):
-        self.states[f] = len(rows)
+        self.states[f], self.now = len(rows), f
         super().fsm(f, inputs, rows)
 
     def groups(self):

@@ -24,9 +24,12 @@ sim: test/.venv
 
 # One target per testbench, so `make -j12 unit` runs them side by side.
 # The slow ones come first, so that a parallel run does not end waiting for one.
-UNIT_TESTS := dht22 wiegand dali can_listen nec can onewire place i2c_read crossbar i2c_units fabric cnt shr pin glue fifo fsm crc uart_units spi_units spi_burst ws2812 spi_target i2s link cross bridge dmx ps2 rs485 dshot
+UNIT_TESTS := servo i2c_target quadrature ethernet dht22 wiegand dali can_listen nec can onewire place i2c_read crossbar i2c_units fabric cnt shr pin glue fifo fsm crc uart_units spi_units spi_burst ws2812 spi_target i2s link cross bridge dmx ps2 rs485 dshot jtag lin dcc hx711 nec_listen swd mdio ssi wave waves
 
 unit: $(UNIT_TESTS:%=unit-%)
+
+unit-waves:
+	@python3 host/waves.py
 
 unit-%:
 	@mkdir -p test/sim_build
