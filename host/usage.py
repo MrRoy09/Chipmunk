@@ -30,6 +30,11 @@ NAMES = {
     ("nec", (0,)): "NEC infrared out",
     ("can", (0,)): "CAN frames out",
     ("can_listen", (4,)): "CAN listener",
+    ("dshot", (0,)): "DShot600 to a motor controller",
+    ("wiegand", (4, 5)): "Wiegand card reader in",
+    ("dht22", (0,)): "DHT22 / DHT11 sensor",
+    ("rs485", (0, 1)): "RS-485 / Modbus out",
+    ("dali", (0,)): "DALI lighting out",
     ("bridge", (0, 1, 2, 3, 6, "in0")): "UART to SPI bridge, both ways",
 }
 

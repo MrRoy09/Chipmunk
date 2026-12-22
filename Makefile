@@ -24,13 +24,13 @@ sim: test/.venv
 
 # One target per testbench, so `make -j12 unit` runs them side by side.
 # The slow ones come first, so that a parallel run does not end waiting for one.
-UNIT_TESTS := can_listen nec can onewire place i2c_read crossbar i2c_units fabric cnt shr pin glue fifo fsm crc uart_units spi_units spi_burst ws2812 spi_target i2s link cross bridge dmx ps2
+UNIT_TESTS := dht22 wiegand dali can_listen nec can onewire place i2c_read crossbar i2c_units fabric cnt shr pin glue fifo fsm crc uart_units spi_units spi_burst ws2812 spi_target i2s link cross bridge dmx ps2 rs485 dshot
 
 unit: $(UNIT_TESTS:%=unit-%)
 
 unit-%:
 	@mkdir -p test/sim_build
-	@iverilog -g2012 -s $*_tb -o test/sim_build/$*_tb src/fabric.sv $(UNITS) src/uart_tx.sv test/$*_tb.sv
+	@iverilog -g2012 -I test -s $*_tb -o test/sim_build/$*_tb src/fabric.sv $(UNITS) src/uart_tx.sv test/$*_tb.sv
 	@python3 $(if $(filter crossbar,$*),test/crossbar_map.py,$(firstword $(wildcard test/$*_config.py) test/fabric_config.py)) > test/sim_build/$*.hex
 	@vvp -n test/sim_build/$*_tb +cfg=test/sim_build/$*.hex
 

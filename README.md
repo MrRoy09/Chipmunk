@@ -29,6 +29,11 @@ UART, an SPI controller, an I2C controller, or several at once. No instructions 
 | `test/dmx_config.py` | example: DMX512 stage lighting out |
 | `test/ps2_config.py` | example: PS/2 keyboard in |
 | `test/nec_config.py` | example: NEC infrared remote control out |
+| `test/dshot_config.py` | example: DShot600 to a drone's motor controller |
+| `test/wiegand_config.py` | example: Wiegand card reader in |
+| `test/dht22_config.py` | example: DHT22 or DHT11 temperature and humidity sensor |
+| `test/rs485_config.py` | example: RS-485 sender that switches its driver, for Modbus RTU |
+| `test/dali_config.py` | example: DALI lighting control out |
 | `test/protocols.py` | every protocol by itself, for `place.py`; run it to count which sets fit |
 | `host/usage.py` | counts the units each protocol uses (the table below) |
 | `test/*_tb.sv` | unit tests (iverilog); `test/test.py` tests the chip through its pins (cocotb) |
@@ -43,7 +48,7 @@ make formal        # bounded proof of uart_tx (docker: hdlc/formal:all)
 make area          # logic loop check, cells and area (docker: hdlc/yosys)
 ```
 
-Current size (`make area`): about 400,000 um^2 before place and route, 32% of the 8x4 tiles.
+Current size (`make area`): about 465,000 um^2 before place and route; the layout fills 61% of the 8x4 tiles.
 
 What each protocol uses, out of the number on the chip (`python3 host/usage.py`):
 
@@ -62,15 +67,20 @@ What each protocol uses, out of the number on the chip (`python3 host/usage.py`)
 | NEC infrared out | 1 | 4 | 6 | 1 | 1 | 8 | - |
 | CAN frames out | 1 | 4 | 7 | 1 | 1 | 4 | 1 |
 | CAN listener | 1 | 3 | 6 | 1 | 1 | 4 | - |
+| DShot600 to a motor controller | 1 | 2 | 4 | 1 | 1 | 4 | - |
+| Wiegand card reader in | 2 | 3 | 5 | 1 | - | - | - |
+| DHT22 / DHT11 sensor | 1 | 4 | 4 | 1 | - | - | - |
+| RS-485 / Modbus out | 2 | 2 | 3 | 1 | - | - | - |
+| DALI lighting out | 1 | 2 | 7 | 1 | 1 | 5 | - |
 | UART to SPI bridge, both ways | 6 | 6 | 12 | 3 | - | - | - |
 
 Pins are 8 both ways, 6 out only and 4 in only. The units sit in two equal halves and a smaller
 third block, which borrows its pins from the halves, and a protocol has to fit in one of the
-three. Any two of the 13 single protocols fit at once, 285 of the 286 sets of three, 98% of the
-sets of four and 91% of the sets of five (`python3 test/protocols.py`).
+three. Any two of the 18 single protocols fit at once, 815 of the 816 sets of three, and about 98%
+of the sets of four and 94% of the sets of five, from 300 random ones (`python3 test/protocols.py`).
 
 All of these run in simulation; none has been tried on a real device yet.
 
-Not done yet: I2C repeated start and clock stretching; I2C target role; timing at 60 MHz after layout.
+Not done yet: I2C repeated start and clock stretching; I2C target role.
 
 Push to GitHub for the full flow: GDS, precheck, gate level test, viewer.
