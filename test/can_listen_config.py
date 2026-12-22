@@ -25,26 +25,26 @@ SAMPLE = 43  # look at a bit this long after its start
 
 
 def add(c):
-    c.cnt(4, period=BIT - 1, start_value=BIT - SAMPLE, start="pin4.fall", en=1)  # bit time; every falling edge sets it right
-    c.cnt(5, period=4, start="glue10", en="cnt4")        # equal bits in a row; ticks at the bit after 5 of them
+    c.cnt(6, period=BIT - 1, start_value=BIT - SAMPLE, start="pin4.fall", en=1)  # bit time; every falling edge sets it right
+    c.cnt(7, period=4, start="glue14", en="cnt6")        # equal bits in a row; ticks at the bit after 5 of them
     # Whole bytes. The 5 it starts from puts the data bytes on byte boundaries.
-    c.cnt(6, period=7, start_value=5, start="glue12", en="glue8")
+    c.cnt(8, period=7, start_value=5, start="glue16", en="glue12")
     # FSM outputs: 0 in a frame, 1 the run counter is free. It is held on a quiet bus, or a
     # start bit after five more 1s would be thrown away as a stuff bit.
-    c.fsm(1, ["glue11", "pin4.level", "pin4.fall", "cnt4"], {
-        "hunt":  ("glue11", "pin4.level", "idle", "hunt", 0b10),  # joining a busy bus, or after an error
+    c.fsm(1, ["glue15", "pin4.level", "pin4.fall", "cnt6"], {
+        "hunt":  ("glue15", "pin4.level", "idle", "hunt", 0b10),  # joining a busy bus, or after an error
         "idle":  ("pin4.fall", "start", 0b00),
-        "start": ("cnt4", "pin4.level", "idle", "frame", 0b11),  # still low, or only a glitch?
-        "frame": ("glue11", "pin4.level", "idle", "hunt", 0b11),
+        "start": ("cnt6", "pin4.level", "idle", "frame", 0b11),  # still low, or only a glitch?
+        "frame": ("glue15", "pin4.level", "idle", "hunt", 0b11),
     })
-    c.glue(8, lambda tick, stuff, on: tick & (1 ^ stuff) & on, "cnt4", "cnt5", "fsm1.0")  # a real bit: shift
-    c.glue(14, lambda tick, wire, y: wire if tick else y, "cnt4", "pin4.level", "glue14")   # the bit before
-    c.glue(10, lambda tick, wire, before, free: tick & (wire ^ before) | (1 ^ free),
-           "cnt4", "pin4.level", "glue14", "fsm1.1")                                       # the run starts again
-    c.glue(11, lambda sixth, wire, before: sixth & (1 ^ wire ^ before), "cnt5", "pin4.level", "glue14")  # six equal bits
-    c.glue(12, lambda on: 1 ^ on, "fsm1.0")                                               # hold the byte counter
-    c.glue(13, lambda done: done, "cnt6")                                                 # save
-    c.shr(2, shift="glue8", din="pin4.level", push="glue13")
+    c.glue(12, lambda tick, stuff, on: tick & (1 ^ stuff) & on, "cnt6", "cnt7", "fsm1.0")  # a real bit: shift
+    c.glue(18, lambda tick, wire, y: wire if tick else y, "cnt6", "pin4.level", "glue18")   # the bit before
+    c.glue(14, lambda tick, wire, before, free: tick & (wire ^ before) | (1 ^ free),
+           "cnt6", "pin4.level", "glue18", "fsm1.1")                                       # the run starts again
+    c.glue(15, lambda sixth, wire, before: sixth & (1 ^ wire ^ before), "cnt7", "pin4.level", "glue18")  # six equal bits
+    c.glue(16, lambda on: 1 ^ on, "fsm1.0")                                               # hold the byte counter
+    c.glue(17, lambda done: done, "cnt8")                                                 # save
+    c.shr(2, shift="glue12", din="pin4.level", push="glue17")
 
 
 def parse(data):

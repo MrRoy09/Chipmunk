@@ -17,6 +17,7 @@ UART, an SPI controller, an I2C controller, or several at once. No instructions 
 | `src/host_port.sv` | host SPI port and its commands |
 | `src/tt_um_mrroy09_chipmunk.sv` | Tiny Tapeout top level |
 | `host/chipmunk.py` | named connections and formulas to register writes |
+| `host/place.py` | puts several protocols on the chip at once, wherever there is room |
 | `test/fabric_config.py` | example: SPI, I2C and UART on one chip at once |
 | `test/ws2812_config.py` | example: a WS2812 LED strip, a protocol the units were not designed for |
 | `test/spi_target_config.py` | example: SPI target, up to 4 MHz |
@@ -28,27 +29,28 @@ UART, an SPI controller, an I2C controller, or several at once. No instructions 
 | `test/dmx_config.py` | example: DMX512 stage lighting out |
 | `test/ps2_config.py` | example: PS/2 keyboard in |
 | `test/nec_config.py` | example: NEC infrared remote control out |
+| `test/protocols.py` | every protocol by itself, for `place.py`; run it to count which sets fit |
 | `host/usage.py` | counts the units each protocol uses (the table below) |
 | `test/*_tb.sv` | unit tests (iverilog); `test/test.py` tests the chip through its pins (cocotb) |
 | `src/uart_tx.sv`, `formal/` | a fixed UART transmitter with a proof; the reference for `uart_units_tb`, not on the chip |
 
 ```bash
 make lint          # verilator -Wall
-make -j4 unit      # unit tests, side by side
+make -j12 unit     # unit tests, side by side
 make sim           # chip-level tests (creates test/.venv with uv on first run)
 make test          # all of the above
 make formal        # bounded proof of uart_tx (docker: hdlc/formal:all)
 make area          # logic loop check, cells and area (docker: hdlc/yosys)
 ```
 
-Current size (`make area`): about 285,000 um^2 before place and route, 23% of the 8x4 tiles.
+Current size (`make area`): about 355,000 um^2 before place and route, 29% of the 8x4 tiles.
 
 What each protocol uses, out of the number on the chip (`python3 host/usage.py`):
 
-| Protocol | Pins (8) | CNT (8) | GLUE (16) | SHR (4) | FSM (2) | FSM states (32) | CRC (1) |
+| Protocol | Pins (18) | CNT (12) | GLUE (24) | SHR (4) | FSM (2) | FSM states (32) | CRC (1) |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | UART send | 1 | 1 | - | 1 | - | - | - |
-| UART receive | 1 | 2 | 2 | 1 | 1 | 2 | - |
+| UART receive | 1 | 2 | 3 | 1 | - | - | - |
 | SPI controller | 4 | 2 | 6 | 1 | - | - | - |
 | SPI target | 4 | 1 | 5 | 1 | - | - | - |
 | I2C controller, write and read | 2 | 3 | 7 | 1 | 1 | 9 | - |
@@ -60,7 +62,10 @@ What each protocol uses, out of the number on the chip (`python3 host/usage.py`)
 | NEC infrared out | 1 | 4 | 6 | 1 | 1 | 8 | - |
 | CAN frames out | 1 | 4 | 7 | 1 | 1 | 4 | 1 |
 | CAN listener | 1 | 3 | 6 | 1 | 1 | 4 | - |
-| UART to SPI bridge, both ways | 6 | 6 | 11 | 3 | 1 | 2 | - |
+| UART to SPI bridge, both ways | 6 | 6 | 12 | 3 | - | - | - |
+
+Pins are 8 both ways, 6 out only and 4 in only. Any two of the 13 single protocols fit at once,
+85% of the sets of three and 56% of the sets of four (`python3 test/protocols.py`).
 
 All of these run in simulation; none has been tried on a real device yet.
 

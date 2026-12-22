@@ -9,20 +9,20 @@ module link_tb;
   always #5 clk = ~clk;
 
   reg cfg_we = 0;
-  reg [8:0] cfg_addr = 0;
+  reg [9:0] cfg_addr = 0;
   reg [7:0] cfg_data = 0, tx_data = 0;
   reg [3:0] go = 0, tx_push = 0, tx_clear = 0, rx_pop = 0, rx_clear = 0;
   wire [3:0] tx_empty, tx_full, rx_empty, rx_full;
   wire [31:0] rx_data;
   wire [7:0] pad_out, pad_oe;
-  fabric dut (.*, .pad_in(8'hFF));
+  fabric dut (.*, .only_in(4'hF), .only_out(), .pad_in(8'hFF));
 
-  reg [16:0] word;
+  reg [17:0] word;
   reg [1023:0] path;
   reg [7:0] q[$], v;
   integer fd, s, d, o, i, n, held, moved = 0, was_full = 0;
 
-  task set(input [8:0] a, input [7:0] b);
+  task set(input [9:0] a, input [7:0] b);
     begin cfg_addr = a; cfg_data = b; cfg_we = 1; @(negedge clk) cfg_we = 0; end
   endtask
   task push(input [1:0] lane, input [7:0] b);
@@ -45,7 +45,7 @@ module link_tb;
     if (!$value$plusargs("cfg=%s", path)) $fatal(1, "need +cfg=file");
     fd = $fopen(path, "r");
     if (fd == 0) $fatal(1, "cannot open config");
-    while ($fscanf(fd, "%h\n", word) == 1) set(word[16:8], word[7:0]);
+    while ($fscanf(fd, "%h\n", word) == 1) set(word[17:8], word[7:0]);
 
     for (s = 0; s < 4; s = s + 1) for (d = 0; d < 4; d = d + 1) begin
       // Off: a byte in RX FIFO s stays there.
@@ -54,7 +54,7 @@ module link_tb;
       if (rx_empty[s] || tx_empty !== 4'hF) $fatal(1, "%0d to %0d: moved without a link", s, d);
       // On: it moves by itself.
       q = {8'hA5};
-      set(9'h40 + 8 * d, 8'h04 | s << 4);
+      set(10'h60 + 8 * d, 8'h04 | s << 4);
       repeat (2) @(negedge clk);
       if (!rx_empty[s] || tx_empty[d]) $fatal(1, "%0d to %0d: did not move", s, d);
       if (s == d) begin  // the byte goes round and round
@@ -84,13 +84,13 @@ module link_tb;
         end
         while (held > 0) begin pulse(d); take(d, q.pop_front()); held = held - 1; end
       end
-      set(9'h40 + 8 * d, 8'h00);
+      set(10'h60 + 8 * d, 8'h00);
       if (tx_empty !== 4'hF || rx_empty !== 4'hF) $fatal(1, "%0d to %0d: bytes left over", s, d);
     end
 
     // Two links at once: 0 to 3 and 1 to 0, moving on the same clocks.
     for (i = 0; i < 6; i = i + 1) begin push(0, 8'h10 + i); push(1, 8'h20 + i); go = 4'b0011; @(negedge clk) go = 0; repeat (3) @(negedge clk); end
-    set(9'h58, 8'h04); set(9'h40, 8'h14);
+    set(10'h78, 8'h04); set(10'h60, 8'h14);
     repeat (10) @(negedge clk);
     if (tx_empty !== 4'b0110 || rx_empty !== 4'hF) $fatal(1, "two links: tx_empty %b, rx_empty %b", tx_empty, rx_empty);
     for (i = 0; i < 6; i = i + 1) begin pulse(3); take(3, 8'h10 + i); end

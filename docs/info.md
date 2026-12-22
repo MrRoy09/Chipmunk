@@ -6,9 +6,11 @@ and a crossbar that connects them:
 | Unit | Count | Job |
 | --- | --- | --- |
 | PIN | 8 | drives or listens to a pin, finds edges, open drain |
-| CNT | 8 | counts clocks or events and ticks |
+| OUT | 6 | drives a pin |
+| IN | 4 | listens to a pin, finds edges |
+| CNT | 12 | counts clocks or events and ticks |
 | SHR | 4 | 8-bit shift register with a TX and an RX FIFO |
-| GLUE | 16 | any function of 4 signals, with a flip-flop |
+| GLUE | 24 | any function of 4 signals, with a flip-flop |
 | FSM | 2 | steps through a table of up to 16 states |
 | CRC | 1 | checksum of 1 to 16 bits, worked out as the bits go by |
 
@@ -23,7 +25,8 @@ protocols: `test/bridge_config.py` is a UART to SPI adapter that needs no host o
 
 ## How to test
 
-Clock at 60 MHz and pulse `rst_n` low. Every `uio` pin is let go until it is set up.
+Clock at 60 MHz and pulse `rst_n` low. Every `uio` pin is let go until it is set up,
+and `uo_out[6:1]` (OUT 0 to 5) are low. `ui_in[6:3]` are IN 0 to 3.
 
 The host is an SPI controller (mode 0, most significant bit first) on `ui_in[0]` CS,
 `ui_in[1]` SCK, `ui_in[2]` MOSI and `uo_out[0]` MISO. The first byte after CS falls
@@ -31,7 +34,7 @@ is the command:
 
 | Command | Meaning | Then |
 | --- | --- | --- |
-| `0x00` `0x01` | set registers (low bit is address bit 8) | address, values |
+| `0x00` to `0x03` | set registers (low two bits are address bits 9:8) | address, values |
 | `0x1L` | fill TX FIFO L (ignored while it is linked to an RX FIFO) | bytes |
 | `0x2L` | read RX FIFO L | clock out bytes |
 | `0x3M` | go, one bit per lane | |
@@ -41,8 +44,8 @@ is the command:
 While sending any command the host reads {tx_full, RX byte waiting}.
 
 `host/chipmunk.py` builds these messages from named connections.
-`test/fabric_config.py` sets up SPI (pins 0, 1, 2, 7), I2C (4, 5) and UART (3 in,
-6 out) together. `make sim` runs exactly that through the pins.
+`test/fabric_config.py` sets up SPI (pins 0, 1, 2, 3), I2C (4, 5) and UART (IN 0,
+pin 6 out) together. `make sim` runs exactly that through the pins.
 
 ## External hardware
 

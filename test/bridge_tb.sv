@@ -11,7 +11,7 @@ module bridge_tb;
   always #(CLK / 2) clk = ~clk;
 
   reg cfg_we = 0;
-  reg [8:0] cfg_addr = 0;
+  reg [9:0] cfg_addr = 0;
   reg [7:0] cfg_data = 0;
   wire [7:0] tx_data = 0;
   wire [3:0] go = 0, tx_push = 0, tx_clear = 0, rx_pop = 0, rx_clear = 0;
@@ -19,9 +19,9 @@ module bridge_tb;
   wire [31:0] rx_data;
   wire [7:0] pad_out, pad_oe;
   reg uart_in = 1, miso = 1, on = 0;
-  fabric dut (.*, .pad_in({4'hF, uart_in, miso, 2'b11}));
+  fabric dut (.*, .only_in({3'b111, uart_in}), .only_out(), .pad_in({5'h1F, miso, 2'b11}));
   wire sck = pad_out[0], mosi = pad_out[1];
-  wire cs = pad_oe[7] ? pad_out[7] : 1'b1;
+  wire cs = pad_oe[3] ? pad_out[3] : 1'b1;
   wire uart_out = pad_oe[6] ? pad_out[6] : 1'b1;
 
   reg [7:0] sent[N], reply[N], heard, out, back;
@@ -51,7 +51,7 @@ module bridge_tb;
     at_uart = at_uart + 1;
   end
 
-  reg [16:0] word;
+  reg [17:0] word;
   reg [1023:0] path;
   initial begin
     for (i = 0; i < N; i = i + 1) begin sent[i] = $urandom; reply[i] = $urandom; end

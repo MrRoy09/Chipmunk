@@ -22,8 +22,9 @@ sim: test/.venv
 	PATH=$(CURDIR)/test/.venv/bin:$$PATH $(MAKE) -C test clean all
 	test/.venv/bin/python -m cocotb_tools.check_results test/results.xml
 
-# One target per testbench, so `make -j4 unit` runs them side by side.
-UNIT_TESTS := cnt shr pin glue fifo fsm crc uart_units spi_units spi_burst i2c_units i2c_read ws2812 spi_target i2s onewire link bridge can can_listen dmx ps2 nec fabric crossbar
+# One target per testbench, so `make -j12 unit` runs them side by side.
+# The slow ones come first, so that a parallel run does not end waiting for one.
+UNIT_TESTS := can_listen nec can onewire place i2c_read crossbar i2c_units fabric cnt shr pin glue fifo fsm crc uart_units spi_units spi_burst ws2812 spi_target i2s link bridge dmx ps2
 
 unit: $(UNIT_TESTS:%=unit-%)
 

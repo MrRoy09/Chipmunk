@@ -10,7 +10,7 @@ module can_listen_tb;
   always #(CLK / 2) clk = ~clk;
 
   reg cfg_we = 0, line = 1;
-  reg [8:0] cfg_addr = 0;
+  reg [9:0] cfg_addr = 0;
   reg [7:0] cfg_data = 0;
   wire [7:0] tx_data = 0;
   reg [3:0] rx_pop = 0, rx_clear = 0;
@@ -18,7 +18,7 @@ module can_listen_tb;
   wire [3:0] tx_empty, tx_full, rx_empty, rx_full;
   wire [31:0] rx_data;
   wire [7:0] pad_out, pad_oe;
-  fabric dut (.*, .pad_in({3'b111, line, 4'hF}));
+  fabric dut (.*, .only_in(4'hF), .only_out(), .pad_in({3'b111, line, 4'hF}));
   always @(negedge clk) if (pad_oe != 0) $fatal(1, "a listener drives the bus");
 
   // ---- the host reads bytes as they come ----
@@ -102,7 +102,7 @@ module can_listen_tb;
     end
   endtask
 
-  reg [16:0] word;
+  reg [17:0] word;
   reg [1023:0] path;
   initial begin
     repeat (4) @(negedge clk);

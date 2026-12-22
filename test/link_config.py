@@ -7,7 +7,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent.parent / "host"))
 from chipmunk import Config  # noqa: E402
 
 c = Config()
-for s, g in enumerate((0, 1, 8, 9)):
+for s, g in enumerate((0, 1, 12, 13)):
     c.glue(g, lambda go: go, f"go{s}")
     c.shr(s, load=f"go{s}", push=f"glue{g}")
 

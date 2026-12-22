@@ -9,20 +9,20 @@ module dmx_tb;
   always #(CLK / 2) clk = ~clk;
 
   reg cfg_we = 0;
-  reg [8:0] cfg_addr = 0;
+  reg [9:0] cfg_addr = 0;
   reg [7:0] cfg_data = 0, tx_data = 0;
   reg [3:0] go = 0, tx_push = 0, rx_pop = 0;
   wire [3:0] tx_clear = 0, rx_clear = 0;
   wire [3:0] tx_empty, tx_full, rx_empty, rx_full;
   wire [31:0] rx_data;
   wire [7:0] pad_out, pad_oe;
-  fabric dut (.*, .pad_in(8'hFF));
+  fabric dut (.*, .only_in(4'hF), .only_out(), .pad_in(8'hFF));
   wire line = pad_oe[0] ? pad_out[0] : 1'b1;
 
-  reg [16:0] word;
+  reg [17:0] word;
   reg [1023:0] path;
   integer fd;
-  task set(input [8:0] a, input [7:0] b);
+  task set(input [9:0] a, input [7:0] b);
     begin cfg_addr = a; cfg_data = b; cfg_we = 1; @(negedge clk) cfg_we = 0; end
   endtask
   task setup;
@@ -32,7 +32,7 @@ module dmx_tb;
       if (!$value$plusargs("cfg=%s", path)) $fatal(1, "need +cfg=file");
       fd = $fopen(path, "r");
       if (fd == 0) $fatal(1, "cannot open config");
-      while ($fscanf(fd, "%h\n", word) == 1) set(word[16:8], word[7:0]);
+      while ($fscanf(fd, "%h\n", word) == 1) set(word[17:8], word[7:0]);
     end
   endtask
   task send(input [7:0] v);

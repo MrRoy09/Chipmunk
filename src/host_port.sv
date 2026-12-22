@@ -2,8 +2,8 @@
 // registers and moves bytes. CS low starts a message; its first byte is the
 // command, high half = what, low half = which:
 //
-//   0x00/0x01  set registers: address (low 8 bits), then values; the address
-//              moves on by itself. The low command bit is address bit 8.
+//   0x00-0x03  set registers: address (low 8 bits), then values; the address
+//              moves on by itself. The low two command bits are address bits 9:8.
 //   0x1L       the bytes that follow go into TX FIFO L
 //   0x2L       read bytes from RX FIFO L (0 when empty)
 //   0x3M       go, one bit per lane
@@ -27,7 +27,7 @@ module host_port (
     output wire        miso,
 
     output reg         cfg_we,
-    output reg  [ 8:0] cfg_addr,
+    output reg  [ 9:0] cfg_addr,
     output reg  [ 7:0] data,      // for cfg_we and tx_push
     output reg  [ 3:0] go,
     output reg  [ 3:0] tx_push,
@@ -100,7 +100,7 @@ module host_port (
             if (in[7:4] == CLEAR_RX) rx_clear <= in[3:0];
           end
           ADDRESS: begin
-            cfg_addr <= {lane[0], in};
+            cfg_addr <= {lane, in};
             stage    <= DETAILS;
           end
           default: begin

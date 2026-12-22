@@ -6,12 +6,13 @@ Everything the chip does here was set up through its host SPI port.
 
 import copy
 import random
+import re
 import sys
 from pathlib import Path
 
 import cocotb
 from cocotb.clock import Clock
-from cocotb.triggers import ClockCycles, FallingEdge, First, RisingEdge, Timer
+from cocotb.triggers import ClockCycles, FallingEdge, First, RisingEdge, Timer, with_timeout
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "host"))
 sys.path.insert(0, str(Path(__file__).parent))
@@ -22,6 +23,9 @@ import can_listen_config  # noqa: E402
 from fabric_config import c as THREE_PROTOCOLS  # noqa: E402
 from i2s_config import c as I2S  # noqa: E402
 from onewire_config import c as ONEWIRE  # noqa: E402
+from place import place  # noqa: E402
+from protocols import PROTOCOLS  # noqa: E402
+import ps2_config  # noqa: E402
 from spi_target_config import c as SPI_TARGET  # noqa: E402
 from ws2812_config import c as WS2812  # noqa: E402
 
@@ -71,64 +75,88 @@ async def reset(dut):
     cocotb.start_soon(Clock(dut.clk, CLK_PS, unit="ps").start())
     dut.ena.value = 1
     dut.ui_in.value = 1
+    DRIVEN.update(oe=0, out=0, inputs=0xF)
     dut.ext_oe.value = 0
+    dut.ext_in.value = 0xF
     dut.rst_n.value = 0
     await ClockCycles(dut.clk, 8)
     dut.rst_n.value = 1
     await ClockCycles(dut.clk, 5)
 
 
+# What all partners drive now. Kept here, as several may change it in the same instant.
+DRIVEN = dict(oe=0, out=0, inputs=0xF)
+
+
 def partner(dut, pin, value):
     """What the chip outside does with a pin: 0, 1 or None to let go.
     Takes effect a moment later: wait before changing another pin."""
-    oe, out = int(dut.ext_oe.value), int(dut.ext_out.value)
     bit = 1 << pin
-    dut.ext_oe.value = oe | bit if value is not None else oe & ~bit
-    dut.ext_out.value = out | bit if value else out & ~bit
+    DRIVEN["oe"] = DRIVEN["oe"] | bit if value is not None else DRIVEN["oe"] & ~bit
+    DRIVEN["out"] = DRIVEN["out"] | bit if value else DRIVEN["out"] & ~bit
+    dut.ext_oe.value = DRIVEN["oe"]
+    dut.ext_out.value = DRIVEN["out"]
+
+
+def drive_in(dut, i, bit):
+    """The same for IN i, which is always driven."""
+    DRIVEN["inputs"] = DRIVEN["inputs"] | 1 << i if bit else DRIVEN["inputs"] & ~(1 << i)
+    dut.ext_in.value = DRIVEN["inputs"]
+
+
+def drive(dut, wire, bit):
+    """Either kind, by name: "p2" or "in1"."""
+    if wire.startswith("in"):
+        drive_in(dut, int(wire[2:]), bit)
+    else:
+        partner(dut, int(wire[1:]), bit)
 
 
 # ---- partner chips ----
 
-async def spi_sensor(dut, reply, heard):
-    """SCK p0, MOSI p1, MISO p2, CS p7. One transfer."""
+async def spi_sensor(dut, reply, heard, wires=("p0", "p1", "p2", "p3")):
+    """SCK, MOSI, MISO, CS. One transfer."""
+    sck, mosi, cs = (getattr(dut, wires[i]) for i in (0, 1, 3))
+    miso = wires[2]
     out = [b >> i & 1 for b in reply for i in range(7, -1, -1)] + [0]
     bits = []
-    await FallingEdge(dut.p7)
-    partner(dut, 2, out[0])
+    await FallingEdge(cs)
+    drive(dut, miso, out[0])
     while True:
-        await First(RisingEdge(dut.p0), RisingEdge(dut.p7))
-        if int(dut.p7.value):
+        await First(RisingEdge(sck), RisingEdge(cs))
+        if int(cs.value):
             break
-        bits.append(int(dut.p1.value))
-        await FallingEdge(dut.p0)
+        bits.append(int(mosi.value))
+        await FallingEdge(sck)
         await Timer(15, "ns")
-        partner(dut, 2, out[len(bits)])
-    partner(dut, 2, None)
+        drive(dut, miso, out[len(bits)])
+    drive(dut, miso, None)
     assert len(bits) % 8 == 0, f"CS rose after {len(bits)} bits"
     heard += [int("".join(map(str, bits[i:i + 8])), 2) for i in range(0, len(bits), 8)]
 
 
-async def i2c_sensor(dut, address, heard):
-    """SCL p4, SDA p5. One write, up to and including the stop."""
+async def i2c_sensor(dut, address, heard, wires=("p4", "p5")):
+    """SCL, SDA. One write, up to and including the stop."""
+    scl, sda = (getattr(dut, w) for w in wires)
     while True:
-        await FallingEdge(dut.p5)
-        if int(dut.p4.value):
+        await FallingEdge(sda)
+        if int(scl.value):
             break
     while True:
         byte = 0
         for _ in range(8):
-            await RisingEdge(dut.p4)
-            byte = byte << 1 | int(dut.p5.value)
-            if await First(FallingEdge(dut.p4), stop := RisingEdge(dut.p5)) is stop:
+            await RisingEdge(scl)
+            byte = byte << 1 | int(sda.value)
+            if await First(FallingEdge(scl), stop := RisingEdge(sda)) is stop:
                 return
         heard.append(byte)
         if heard[0] == address << 1:
             await Timer(400, "ns")
-            partner(dut, 5, 0)
-        await RisingEdge(dut.p4)
-        await FallingEdge(dut.p4)
+            drive(dut, wires[1], 0)
+        await RisingEdge(scl)
+        await FallingEdge(scl)
         await Timer(100, "ns")
-        partner(dut, 5, None)
+        drive(dut, wires[1], None)
 
 
 async def i2c_sensor_read(dut, address, data, answers):
@@ -162,24 +190,120 @@ async def i2c_sensor_read(dut, address, data, answers):
     assert int(dut.p4.value) == 1, "no stop"
 
 
-async def uart_listener(dut, heard):
-    await FallingEdge(dut.p6)
+async def uart_listener(dut, heard, wire="p6"):
+    wire = getattr(dut, wire)
+    await FallingEdge(wire)
     await Timer(BIT_PS // 2, "ps")
-    assert int(dut.p6.value) == 0, "bad start bit"
+    assert int(wire.value) == 0, "bad start bit"
     byte = 0
     for i in range(8):
         await Timer(BIT_PS, "ps")
-        byte |= int(dut.p6.value) << i
+        byte |= int(wire.value) << i
     await Timer(BIT_PS, "ps")
-    assert int(dut.p6.value) == 1, "bad stop bit"
+    assert int(wire.value) == 1, "bad stop bit"
     heard.append(byte)
 
 
-async def uart_talker(dut, data):
+async def uart_talker(dut, data, wire="in0"):
     for byte in data:
         for bit in [0] + [byte >> i & 1 for i in range(8)] + [1]:
-            partner(dut, 3, bit)
+            drive(dut, wire, bit)
             await Timer(BIT_PS * 98 // 100, "ps")  # 2% fast
+
+
+async def led_strip(dut, count, heard, wire="p0"):
+    wire = getattr(dut, wire)
+    for _ in range(count):
+        byte = 0
+        for _ in range(8):
+            await RisingEdge(wire)
+            await Timer(525, "ns")  # between a 0 (350 ns high) and a 1 (700 ns)
+            byte = byte << 1 | int(wire.value)
+        heard.append(byte)
+
+
+async def audio_chip(dut, count, words, wires=("p0", "p1", "p2")):
+    """SCK, SD, WS."""
+    sck, sd, ws = (getattr(dut, w) for w in wires)
+    bits, side = [], 0
+    while len(words) < count:
+        await RisingEdge(sck)
+        bits.append(int(sd.value))
+        if int(ws.value) != side:  # the last bit of a word comes with the change
+            assert len(bits) == 16, f"word of {len(bits)} bits"
+            words.append((side, int("".join(map(str, bits)), 2)))
+            bits, side = [], side ^ 1
+
+
+async def spi_controller(dut, sent, got, wires=("p0", "p1", "p2", "p3")):
+    """SCK, MOSI, MISO, CS. One transfer at 4 MHz."""
+    sck, mosi, miso, cs = wires
+    drive(dut, cs, 0)
+    await Timer(200, "ns")
+    for byte in sent:
+        value = 0
+        for i in range(7, -1, -1):
+            drive(dut, mosi, byte >> i & 1)
+            await Timer(125_300, "ps")
+            value = value << 1 | int(getattr(dut, miso).value)
+            drive(dut, sck, 1)
+            await Timer(125_300, "ps")
+            drive(dut, sck, 0)
+            await Timer(1, "ns")
+        got.append(value)
+    await Timer(125_300, "ps")
+    drive(dut, cs, 1)
+    await Timer(200, "ns")
+
+
+async def keyboard(dut, data, wires):
+    """PS/2 at 16 kHz: CLK, DATA."""
+    clk, line = wires
+    for byte in data:
+        for bit in [0] + [byte >> i & 1 for i in range(8)] + [1 ^ byte.bit_count() & 1, 1]:
+            drive(dut, line, bit)
+            await Timer(15, "us")
+            drive(dut, clk, 0)
+            await Timer(30, "us")
+            drive(dut, clk, 1)
+            await Timer(15, "us")
+
+
+async def lights(dut, count, heard, wire):
+    """DMX512: a break, a mark, then count bytes."""
+    wire = getattr(dut, wire)
+    now = lambda: cocotb.utils.get_sim_time("ns")  # noqa: E731
+    await FallingEdge(wire)
+    start = now()
+    await RisingEdge(wire)
+    assert now() - start >= 92_000, "break too short"
+    start = now()
+    for _ in range(count):
+        await FallingEdge(wire)
+        assert heard or now() - start >= 12_000, "mark after the break too short"
+        await Timer(2, "us")
+        bits = []
+        for _ in range(11):
+            bits.append(int(wire.value))
+            await Timer(4 if len(bits) < 11 else 0.001, "us")
+        assert bits[0] == 0 and bits[9:] == [1, 1], bits
+        heard.append(sum(b << i for i, b in enumerate(bits[1:9])))
+
+
+async def infrared(dut, heard, wire, t_ps):
+    """NEC: the gaps between the starts of the 34 flashes of a frame, in units of T."""
+    wire = getattr(dut, wire)
+    starts, last = [], None
+    while len(starts) < 34:
+        await RisingEdge(wire)
+        now = cocotb.utils.get_sim_time("ps")
+        if last is None or now - last > t_ps // 2:
+            starts.append(now)
+        last = now
+    gaps = [round((b - a) / t_ps) for a, b in zip(starts, starts[1:])]
+    assert gaps[0] == 24 and set(gaps[1:]) <= {2, 4}, gaps
+    bits = [g == 4 for g in gaps[1:]]
+    heard += [sum(b << i for i, b in enumerate(bits[n:n + 8])) for n in range(0, 32, 8)]
 
 
 # ---- tests ----
@@ -190,7 +314,7 @@ async def test_reset_lets_go_of_every_pin(dut):
     assert int(dut.uio_oe.value) == 0
     host = Host(dut)
     await host.configure(THREE_PROTOCOLS)
-    assert int(dut.uio_oe.value) & 0b11000011 == 0b11000011
+    assert int(dut.uio_oe.value) & 0b01001011 == 0b01001011
     dut.rst_n.value = 0
     await Timer(1, "ps")
     assert int(dut.uio_oe.value) == 0, "reset must not wait for a clock"
@@ -229,7 +353,6 @@ async def test_three_protocols_at_once(dut):
     await reset(dut)
     rng = random.Random(1)
     host = Host(dut)
-    partner(dut, 3, 1)
     await host.configure(THREE_PROTOCOLS)
 
     for n in (1, 4, 8):
@@ -264,7 +387,6 @@ async def test_three_protocols_at_once(dut):
 async def test_byte_arriving_during_a_read_is_kept(dut):
     await reset(dut)
     host = Host(dut)
-    partner(dut, 3, 1)
     await host.configure(THREE_PROTOCOLS)
     sent = [0xA7, 0x3C, 0x91]
     talker = cocotb.start_soon(uart_talker(dut, sent))
@@ -279,7 +401,6 @@ async def test_i2c_read(dut):
     await reset(dut)
     rng = random.Random(2)
     host = Host(dut)
-    partner(dut, 3, 1)
     await host.configure(THREE_PROTOCOLS)
     for n in (1, 2, 5):
         data, answers = list(rng.randbytes(n)), []
@@ -302,13 +423,7 @@ async def test_ws2812_strip(dut):
     colours = list(random.Random(3).randbytes(30))
     heard = []
 
-    async def strip():
-        for _ in range(8 * len(colours)):
-            await RisingEdge(dut.p0)
-            await Timer(525, "ns")  # between a 0 (350 ns high) and a 1 (700 ns)
-            heard.append(int(dut.p0.value))
-
-    listener = cocotb.start_soon(strip())
+    listener = cocotb.start_soon(led_strip(dut, len(colours), heard))
     await host.message(cm.push(0, colours[:8]))
     await host.message(cm.go(0))
     left = colours[8:]
@@ -316,7 +431,7 @@ async def test_ws2812_strip(dut):
         if not (await host.message(cm.status()))[1] >> 4 & 1:  # lane 0 not full
             await host.message(cm.push(0, [left.pop(0)]))
     await listener
-    assert [int("".join(map(str, heard[i:i + 8])), 2) for i in range(0, len(heard), 8)] == colours
+    assert heard == colours
     await Timer(60, "us")
     assert int(dut.p0.value) == 0
     assert (await host.message(cm.status()))[1] == 0x0F
@@ -336,22 +451,7 @@ async def test_spi_target(dut):
         sent, reply, got = rng.randbytes(n), rng.randbytes(n), []
         await host.message(cm.push(0, reply))
         assert not int(dut.uio_oe.value) & 0b100, "drives MISO while not selected"
-        partner(dut, 3, 0)
-        await Timer(200, "ns")
-        for byte in sent:
-            value = 0
-            for i in range(7, -1, -1):
-                partner(dut, 1, byte >> i & 1)
-                await Timer(125_300, "ps")
-                value = value << 1 | int(dut.p2.value)
-                partner(dut, 0, 1)
-                await Timer(125_300, "ps")
-                partner(dut, 0, 0)
-                await Timer(1, "ns")
-            got.append(value)
-        await Timer(125_300, "ps")
-        partner(dut, 3, 1)
-        await Timer(200, "ns")
+        await spi_controller(dut, sent, got)
         assert got == list(reply)
         assert await host.read(0, n) == list(sent)
         assert await host.message(cm.status()) == [0x00, 0x0F, 0x0F]
@@ -366,17 +466,7 @@ async def test_i2s_audio(dut):
     data = list(random.Random(5).randbytes(24))
     words = []
 
-    async def audio_chip():
-        bits, side = [], 0
-        while len(words) < len(data) // 2:
-            await RisingEdge(dut.p0)
-            bits.append(int(dut.p1.value))
-            if int(dut.p2.value) != side:  # the last bit of a word comes with the change
-                assert len(bits) == 16, f"word of {len(bits)} bits"
-                words.append((side, int("".join(map(str, bits)), 2)))
-                bits, side = [], side ^ 1
-
-    listener = cocotb.start_soon(audio_chip())
+    listener = cocotb.start_soon(audio_chip(dut, len(data) // 2, words))
     await host.message(cm.push(0, data[:8]))
     await host.message(cm.go(0))
     for i in range(8, len(data), 4):  # asking for the flags before each byte would be too slow
@@ -425,7 +515,7 @@ async def test_onewire_read(dut):
 
 @cocotb.test(timeout_time=5, timeout_unit="ms")
 async def test_uart_spi_bridge(dut):
-    """UART in on p3, SPI on p0 p1 p2 p7, the replies out on p6. The host only sets it up."""
+    """UART in on in0, SPI on p0 p1 p2 p3, the replies out on p6. The host only sets it up."""
     await reset(dut)
     rng = random.Random(6)
     host = Host(dut)
@@ -586,3 +676,144 @@ async def test_can_send_and_listen(dut):
         else:
             raise AssertionError("parse() took a damaged frame")
     assert await host.message(cm.status()) == [0x00, 0x0F, 0x0F]
+
+
+# ---- four different protocols at once, wherever place() puts them ----
+
+class Four:
+    """Sets the chip up and finds each protocol's wires and lane."""
+
+    def __init__(self, dut, *names):
+        self.dut, self.names = dut, names
+        self.chip, self.where = place({n: PROTOCOLS[n] for n in names})
+        for n in names:
+            dut._log.info(f"{n}: {dict(sorted(self.where[n].items()))}")
+
+    def wires(self, name, *pins):
+        """The testbench wires that carry these pins of the protocol's own settings file."""
+        return [re.sub("^pin", "p", self.where[name][f"pin{p}" if isinstance(p, int) else p]) for p in pins]
+
+    def lane(self, name):
+        return next(int(new[3:]) for old, new in self.where[name].items() if old.startswith("shr"))
+
+    async def start(self):
+        await reset(self.dut)
+        self.host = Host(self.dut)
+        await self.host.configure(self.chip)
+
+    async def push(self, name, data):
+        await self.host.message(cm.push(self.lane(name), data))
+
+    async def go(self, *names):
+        await self.host.message(cm.go(*map(self.lane, names)))
+
+    async def read(self, name, count):
+        return await self.host.read(self.lane(name), count)
+
+    async def finish(self, partners):
+        for p in partners:
+            await with_timeout(p, 8, "ms")
+
+    async def nothing_left(self):
+        assert await self.host.message(cm.status()) == [0x00, 0x0F, 0x0F], "bytes left behind"
+
+
+@cocotb.test(timeout_time=12, timeout_unit="ms")
+async def test_four_spi_ws2812_i2c_ps2(dut):
+    rng = random.Random(9)
+    four = Four(dut, "spi", "ws2812", "i2c", "ps2")
+    await four.start()
+    await Timer(210, "us")  # PS/2 needs one quiet moment to know where bytes start
+    for _ in range(2):
+        spi_out, spi_back, colours, keys = (list(rng.randbytes(n)) for n in (8, 8, 6, 3))
+        i2c_out = [0x48 << 1, *rng.randbytes(3)]
+        spi_heard, strip_heard, i2c_heard = [], [], []
+        partners = [cocotb.start_soon(t) for t in (
+            keyboard(dut, keys, four.wires("ps2", 4, 5)),
+            spi_sensor(dut, spi_back, spi_heard, four.wires("spi", 0, 1, 2, 3)),
+            led_strip(dut, 6, strip_heard, *four.wires("ws2812", 0)),
+            i2c_sensor(dut, 0x48, i2c_heard, four.wires("i2c", 4, 5)))]
+        await Timer(100, "us")  # the keyboard is in the middle of a byte
+        await four.push("spi", spi_out)
+        await four.push("ws2812", colours)
+        await four.push("i2c", i2c_out)
+        await four.go("spi", "ws2812", "i2c")
+        await four.finish(partners)
+        await Timer(5, "us")
+        assert spi_heard == spi_out and strip_heard == colours and i2c_heard == i2c_out
+        assert await four.read("spi", 8) == spi_back
+        assert await four.read("i2c", 4) == i2c_out
+        got = await four.read("ps2", 6)
+        assert [ps2_config.check(*got[i:i + 2]) for i in range(0, 6, 2)] == keys
+        await four.nothing_left()
+
+
+@cocotb.test(timeout_time=5, timeout_unit="ms")
+async def test_four_can_both_ways_uart_i2s(dut):
+    """CAN sends to our own CAN listener, next to a UART and an audio stream."""
+    rng = random.Random(10)
+    four = Four(dut, "can", "can_listen", "uart_send", "i2s")
+    await four.start()
+    tx, (rx,) = getattr(dut, four.wires("can", 0)[0]), four.wires("can_listen", 4)
+
+    async def bus():
+        while True:
+            await ClockCycles(dut.clk, 1)
+            drive(dut, rx, int(tx.value))
+
+    cocotb.start_soon(bus())
+    await Timer(12, "us")
+    for size in (2, 0, 1):
+        ident, data = rng.randrange(2048), rng.randbytes(size)
+        letter, audio, heard, words = rng.randrange(256), rng.randbytes(8), [], []
+        for m in cm.set_registers(frame_length(size, int(four.where["can"]["cnt2"][3:]))):
+            await four.host.message(m)
+        partners = [cocotb.start_soon(t) for t in (
+            uart_listener(dut, heard, *four.wires("uart_send", 6)),
+            audio_chip(dut, 4, words, four.wires("i2s", 0, 1, 2)))]
+        await four.push("can", frame_bytes(ident, data))
+        await four.push("uart_send", [letter])
+        await four.push("i2s", audio)
+        await four.go("can", "uart_send", "i2s")
+        await four.finish(partners)
+        await Timer(70, "us")
+        got = await four.read("can_listen", 5 + size)
+        assert can_listen_config.parse(got) == (ident, data, 5 + size)
+        assert heard == [letter]
+        assert words == [(i & 1, audio[2 * i] << 8 | audio[2 * i + 1]) for i in range(4)]
+        await four.nothing_left()
+
+
+@cocotb.test(timeout_time=12, timeout_unit="ms")
+async def test_four_dmx_nec_spi_target_uart_receive(dut):
+    """The infrared runs 112 times too fast here; nec_tb.sv checks its real timing."""
+    rng = random.Random(11)
+    four = Four(dut, "dmx", "nec", "spi_target", "uart_receive")
+    T = 300
+    for old, period in ((0, T - 1), (3, 10)):  # T and the light's own frequency
+        a = 8 * int(four.where["nec"][f"cnt{old}"][3:])
+        four.chip.regs[a], four.chip.regs[a + 1] = period & 0xFF, period >> 8
+    sck, cs = four.wires("spi_target", 0, 3)
+    await four.start()
+    drive(dut, sck, 0)
+    await Timer(1, "us")
+    for _ in range(2):
+        levels, letters, sent, reply = (list(rng.randbytes(n)) for n in (5, 4, 8, 8))
+        address, command = rng.randbytes(2)
+        remote = [address, 255 - address, command, 255 - command]
+        lit, seen, got = [], [], []
+        await four.push("nec", remote)
+        await four.push("spi_target", reply)
+        partners = [cocotb.start_soon(t) for t in (
+            lights(dut, 6, lit, *four.wires("dmx", 0)),
+            infrared(dut, seen, *four.wires("nec", 0), T * CLK_PS),
+            uart_talker(dut, letters, *four.wires("uart_receive", "in0")))]
+        await four.go("dmx", "nec")
+        await four.push("dmx", [0] + levels)
+        partners.append(cocotb.start_soon(spi_controller(dut, sent, got, four.wires("spi_target", 0, 1, 2, 3))))
+        await four.finish(partners)
+        await Timer(50, "us")
+        assert lit == [0] + levels and seen == remote and got == reply
+        assert await four.read("spi_target", 8) == sent
+        assert await four.read("uart_receive", 4) == letters
+        await four.nothing_left()

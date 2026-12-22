@@ -36,11 +36,12 @@ def frame_bytes(ident, data):
     return [int(bits[i:i + 8], 2) for i in range(0, len(bits), 8)]
 
 
-def frame_length(count):
-    """Register writes for a frame with count data bytes. CNT 2 counts the frame's bits
+def frame_length(count, cnt=2):
+    """Register writes for a frame with count data bytes. CNT 2 (or cnt, if placed) counts the frame's bits
     up to the CRC, then restarts 15 short of its period for the CRC itself."""
     last = 19 + 8 * count - 1
-    return [(0x10, last & 0xFF), (0x11, last >> 8), (0x12, last - 14), (0x13, 0)]
+    a = 8 * cnt
+    return [(a, last & 0xFF), (a + 1, last >> 8), (a + 2, last - 14), (a + 3, 0)]
 
 
 c = Config()

@@ -18,6 +18,7 @@ module tb ();
   reg rst_n;
   reg ena;
   reg [7:0] ui_in;
+  reg [3:0] ext_in = 4'hF;  // what partner chips drive on IN 0 to 3
   wire [7:0] uo_out;
   wire [7:0] uio_out;
   wire [7:0] uio_oe;
@@ -35,11 +36,14 @@ module tb ();
   endgenerate
   // Single wires, so cocotb can wait for their edges.
   wire p0 = uio_in[0], p1 = uio_in[1], p2 = uio_in[2], p3 = uio_in[3];
+  wire in0 = ext_in[0], in1 = ext_in[1], in2 = ext_in[2], in3 = ext_in[3];
+  wire out0 = uo_out[1], out1 = uo_out[2], out2 = uo_out[3];
+  wire out3 = uo_out[4], out4 = uo_out[5], out5 = uo_out[6];
   wire p4 = uio_in[4], p5 = uio_in[5], p6 = uio_in[6], p7 = uio_in[7];
 
   // Replace tt_um_example with your module name:
   tt_um_mrroy09_chipmunk user_project (
-      .ui_in  (ui_in),    // Dedicated inputs
+      .ui_in  ({1'b0, ext_in, ui_in[2:0]}),  // Dedicated inputs
       .uo_out (uo_out),   // Dedicated outputs
       .uio_in (uio_in),   // IOs: Input path
       .uio_out(uio_out),  // IOs: Output path

@@ -8,6 +8,7 @@ come out as separate rows. Raises an error if a file has a group without a name 
 
 import importlib
 import pathlib
+import re
 import sys
 
 ROOT = pathlib.Path(__file__).parent.parent
@@ -17,8 +18,8 @@ import chipmunk  # noqa: E402
 # (file, pins) -> name
 NAMES = {
     ("fabric", (6,)): "UART send",
-    ("fabric", (3,)): "UART receive",
-    ("fabric", (0, 1, 2, 7)): "SPI controller",
+    ("fabric", ("in0",)): "UART receive",
+    ("fabric", (0, 1, 2, 3)): "SPI controller",
     ("spi_target", (0, 1, 2, 3)): "SPI target",
     ("fabric", (4, 5)): "I2C controller, write and read",
     ("i2s", (0, 1, 2)): "I2S audio out",
@@ -29,7 +30,7 @@ NAMES = {
     ("nec", (0,)): "NEC infrared out",
     ("can", (0,)): "CAN frames out",
     ("can_listen", (4,)): "CAN listener",
-    ("bridge", (0, 1, 2, 3, 6, 7)): "UART to SPI bridge, both ways",
+    ("bridge", (0, 1, 2, 3, 6, "in0")): "UART to SPI bridge, both ways",
 }
 
 
@@ -43,8 +44,11 @@ class Recorder(chipmunk.Config):
     def _connect(self, name):
         if str(name) in ("0", "1") or str(name).startswith("go"):
             return
+        if m := re.match(r"(pin|in)(\d+)\.", str(name)):
+            self.wires.append((self.unit, (m[1], int(m[2]))))
+            return
         kind, n = chipmunk.parse(str(name))
-        kind = {"level": "pin", "rise": "pin", "fall": "pin", "txempty": "shr", "rxfull": "shr",
+        kind = {"txempty": "shr", "rxfull": "shr",
                 "crczero": "crc"}.get(kind, kind)
         self.wires.append((self.unit, (kind, n // 4 if kind == "fsm" else n)))
 
@@ -83,17 +87,17 @@ def table():
     rows = {}
     for path in sorted((ROOT / "test").glob("*_config.py")):
         name = path.stem.removesuffix("_config")
-        if name == "link":  # a test of the hardware, not a protocol
+        if name in ("link", "place"):  # tests of the hardware, not protocols
             continue
         c = importlib.import_module(path.stem).c
         for g in c.groups():
-            pins = tuple(sorted(n for kind, n in g if kind == "pin"))
+            pins = tuple(sorted((f"in{n}" if kind == "in" else n for kind, n in g if kind in ("pin", "in")), key=str))
             count = {k: sum(kind == k for kind, _ in g) for k in ("cnt", "glue", "shr", "fsm", "crc")}
             count["states"] = sum(c.states[n] for kind, n in g if kind == "fsm")
             rows[name, pins] = (len(pins), count)
     if set(rows) != set(NAMES):
         raise SystemExit(f"names and settings differ: {set(rows) ^ set(NAMES)}")
-    lines = ["| Protocol | Pins (8) | CNT (8) | GLUE (16) | SHR (4) | FSM (2) | FSM states (32) | CRC (1) |",
+    lines = ["| Protocol | Pins (18) | CNT (12) | GLUE (24) | SHR (4) | FSM (2) | FSM states (32) | CRC (1) |",
              "| --- | --- | --- | --- | --- | --- | --- | --- |"]
     for key, name in NAMES.items():
         pins, n = rows[key]

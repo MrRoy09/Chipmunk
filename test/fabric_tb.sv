@@ -11,21 +11,22 @@ module fabric_tb;
   always #(CLK / 2) clk = ~clk;
 
   reg cfg_we = 0;
-  reg [8:0] cfg_addr = 0;
+  reg [9:0] cfg_addr = 0;
   reg [7:0] cfg_data = 0, tx_data = 0;
   reg [3:0] go = 0, tx_push = 0, tx_clear = 0, rx_pop = 0, rx_clear = 0;
   wire [3:0] tx_empty, tx_full, rx_empty, rx_full;
   wire [31:0] rx_data;
   wire [7:0] pad_out, pad_oe;
 
+  reg rx = 1;  // the UART talker
   tri1 [7:0] w;
   for (genvar p = 0; p < 8; p++) begin : g_pad
     assign w[p] = pad_oe[p] ? pad_out[p] : 1'bz;
   end
-  fabric dut (.*, .pad_in(w));
+  fabric dut (.*, .only_in({3'b111, rx}), .only_out(), .pad_in(w));
 
-  // ---- SPI sensor: pins 0 SCK, 1 MOSI, 2 MISO, 7 CS ----
-  wire sck = w[0], mosi = w[1], cs = w[7];
+  // ---- SPI sensor: pins 0 SCK, 1 MOSI, 2 MISO, 3 CS ----
+  wire sck = w[0], mosi = w[1], cs = w[3];
   reg miso = 1'bz;
   assign w[2] = miso;
   reg [63:0] spi_send, spi_reply = 0, spi_heard;
@@ -78,9 +79,8 @@ module fabric_tb;
     nheard = nheard + 1;
   end
 
-  // ---- UART talker on pin 3, 2% fast, never pausing for the others ----
-  reg rx = 1;
-  assign w[3] = rx;
+  // ---- UART talker on IN 0, 2% fast, never pausing for the others ----
+
   integer t, u, ntalk = 0;
   reg stop_talking = 0;
   function [7:0] talk(input integer n);
@@ -112,7 +112,7 @@ module fabric_tb;
     end
   endtask
 
-  reg [16:0] word;
+  reg [17:0] word;
   reg [1023:0] path;
   integer fd, r, j, ns, ni, nread = 0, writes = 0;
   reg [7:0] i2c_msg[8], uart_msg;
