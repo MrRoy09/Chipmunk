@@ -23,6 +23,20 @@
   "PL_RESIZER_HOLD_SLACK_MARGIN": 0.1,
   "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.05,
 
+  "//": "Wire resistance (kohm/um) and capacitance (pF/um). The PDK gives none, and the default is 2.5 times",
+  "//": "too low, so slow paths looked fine until after routing. The capacitance is measured: all the extracted",
+  "//": "capacitance of a routed Chipmunk divided by its wire length. The resistance is from the tech LEF.",
+  "LAYERS_RC": {"*": {
+    "Metal1": {"res": 0.000515, "cap": 0.000232},
+    "Metal2": {"res": 0.000515, "cap": 0.000232},
+    "Metal3": {"res": 0.000515, "cap": 0.000232},
+    "Metal4": {"res": 0.000515, "cap": 0.000232}
+  }},
+
+  "//": "Keep improving the slowest paths up to 8 ns of slack before routing, and allow no edge slower than 1 ns.",
+  "PL_RESIZER_SETUP_SLACK_MARGIN": 8,
+  "MAX_TRANSITION_CONSTRAINT": 1.0,
+
   "//": "RUN_LINTER, LINTER_INCLUDE_PDK_MODELS - Disabling the linter is not recommended!",
   "RUN_LINTER": 1,
   "LINTER_INCLUDE_PDK_MODELS": 1,
