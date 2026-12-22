@@ -46,7 +46,12 @@ UART, an SPI controller, an I2C controller, or several at once. No instructions 
 | `test/ssi_config.py` | example: SSI absolute encoder |
 | `test/quadrature_config.py` | example: quadrature encoder, counts steps both ways |
 | `test/servo_config.py` | example: hobby servo |
-| `test/wave_config.py` | example: plays and records any slow wave; `host/waves.py` has RC-5, SENT, HDMI-CEC and HDLC |
+| `test/biss_config.py` | example: BiSS-C absolute encoder |
+| `test/stepper_config.py` | example: stepper motor driver, an exact number of steps |
+| `test/wave_config.py` | example: plays and records any slow wave on one wire |
+| `test/pair_config.py` | example: plays any slow wave on two wires |
+| `host/waves.py` | the waves of 15 protocols, worked out by the host for the players and the recorder |
+| `host/frozen.py` | counts the protocols added after the chip design was frozen, from git |
 | `test/protocols.py` | every protocol by itself, for `place.py`; run it to count which sets fit |
 | `host/usage.py` | counts the units each protocol uses (the table below) |
 | `test/*_tb.sv` | unit tests (iverilog); `test/test.py` tests the chip through its pins (cocotb) |
@@ -98,17 +103,29 @@ What each protocol uses, out of the number on the chip (`python3 host/usage.py`)
 | Hobby servo | 1 | 3 | 3 | - | - | - | - |
 | 10BASE-T Ethernet out | 2 | 6 | 12 | 1 | - | - | - |
 | I2C target | 2 | 1 | 12 | 1 | 1 | 16 | - |
-| Wave player: RC-5, SENT, HDMI-CEC, HDLC out | 1 | 2 | 3 | 1 | - | - | - |
-| Wave recorder: RC-5, SENT, HDMI-CEC, HDLC in | 1 | 3 | 6 | 1 | - | - | - |
+| Wave player, for the codes of host/waves.py | 1 | 2 | 3 | 1 | - | - | - |
+| Wave recorder, for the codes of host/waves.py | 1 | 3 | 6 | 1 | - | - | - |
+| BiSS-C encoder | 2 | 2 | 6 | 1 | - | - | - |
+| Stepper motor driver (and a pin for the direction) | 1 | 2 | 3 | - | - | - | - |
+| Two-wire wave player: TM1637, ARINC 429, MIL-STD-1553 out | 2 | 2 | 3 | 2 | - | - | - |
 | UART to SPI bridge, both ways | 6 | 6 | 12 | 3 | - | - | - |
 
 Pins are 8 both ways, 6 out only and 4 in only. The units sit in two equal halves and a smaller
 third block, which borrows its pins from the halves, and a protocol has to fit in one of the
-three. Any two of the 32 single protocols fit at once. Of 150 random sets each, 97% of the
-sets of three fit, 85% of the sets of four and 35% of the sets of five. There are 5 SHRs, and
-JTAG, SWD, MDIO and LIN need two each; Ethernet and the I2C target fill all 12 GLUEs of a half (`python3 test/protocols.py`).
+three. Any two of the 35 single protocols fit at once. Of 150 random sets each, 96% of the
+sets of three fit, 81% of the sets of four and 33% of the sets of five. There are 5 SHRs, and
+JTAG, SWD, MDIO, LIN and the two-wire player need two each; Ethernet and the I2C target fill all
+12 GLUEs of a half (`python3 test/protocols.py`).
 
 All of these run in simulation; none has been tried on a real device yet.
+
+### After the freeze
+
+42 protocols: 10 before the chip design was frozen at `88aff10` and 32 after it (17 with settings of their own, 15 worked out by the host).
+`python3 host/frozen.py` works this out from git and lists every protocol with the commit that
+added it. The freeze is the last commit that changed `src/*.sv`, so a later change to the chip
+would start the count again. The waves come from the host: the chip plays and records them with
+exact timing but knows nothing of the protocol.
 
 Not done yet: I2C controller repeated start and clock stretching.
 
@@ -124,7 +141,7 @@ Protocols that other chips of this kind offer, or that people ask for, and why t
 | QSPI, SD cards in 4-bit mode, LPC, parallel buses | an SHR handles one wire, and 4 or 8 of them would have to run in step |
 | CAN FD | its checksums have 17 and 21 bits, the CRC has 16; the rate also changes inside a frame |
 | CAN, as a full node | sending and listening work, but nothing sends the acknowledge or gives way to another sender |
-| ARINC 429, MIL-STD-1553 | two wires with three levels between them; the wave player has one wire |
+| ARINC 429 and MIL-STD-1553 in | sending works; receiving two wires at once has not been worked out |
 | S/PDIF | 48 kHz needs 9.77 clocks per cell, and a CNT only counts whole clocks |
 | I3C | the change from open drain to push-pull inside a frame has not been tried |
 | Radio, RFID and wireless charging | not tried; they need an analog front end |

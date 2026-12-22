@@ -24,17 +24,24 @@ def position(data, bits, gray=True):
 
 assert [position([0x80 | (i ^ i >> 1) << 3], 4) for i in range(16)] == list(range(16))
 
-c = Config()
-c.cnt(0, period=59, start="go0", en="glue2")
-c.cnt(1, period=7, start="go0", en="glue1")
-c.glue(0, lambda tick, clk: clk ^ tick, "cnt0", "glue0")                              # the clock, upside down
-c.glue(1, lambda tick, clk: tick & clk, "cnt0", "glue0")                              # shift
-c.glue(2, lambda y, go, done, e: (1 ^ e) if go | done else y, "glue2", "go0", "cnt1", "txempty0")  # busy
-c.glue(3, lambda go, done, e: (go | done) & (1 ^ e), "go0", "cnt1", "txempty0")       # load
-c.glue(4, lambda done: done, "cnt1")                                                  # save
-c.glue(5, lambda clk: 1 ^ clk, "glue0")                                               # it rests high
-c.shr(0, load="glue3", shift="glue1", din="pin1.level", push="glue4")
-c.pin(0, out="glue5", oe=1)
+
+def reader(half):
+    """A clock that rests high, and data taken just before each rising edge changes it."""
+    c = Config()
+    c.cnt(0, period=half - 1, start="go0", en="glue2")
+    c.cnt(1, period=7, start="go0", en="glue1")
+    c.glue(0, lambda tick, clk: clk ^ tick, "cnt0", "glue0")                              # the clock, upside down
+    c.glue(1, lambda tick, clk: tick & clk, "cnt0", "glue0")                              # shift
+    c.glue(2, lambda y, go, done, e: (1 ^ e) if go | done else y, "glue2", "go0", "cnt1", "txempty0")  # busy
+    c.glue(3, lambda go, done, e: (go | done) & (1 ^ e), "go0", "cnt1", "txempty0")       # load
+    c.glue(4, lambda done: done, "cnt1")                                                  # save
+    c.glue(5, lambda clk: 1 ^ clk, "glue0")                                               # it rests high
+    c.shr(0, load="glue3", shift="glue1", din="pin1.level", push="glue4")
+    c.pin(0, out="glue5", oe=1)
+    return c
+
+
+c = reader(60)
 
 if __name__ == "__main__":
     for addr, byte in c.writes():

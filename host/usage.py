@@ -48,8 +48,11 @@ NAMES = {
     ("servo", (0,)): "Hobby servo",
     ("ethernet", (0, 1)): "10BASE-T Ethernet out",
     ("i2c_target", (2, 3)): "I2C target",
-    ("wave", (0,)): "Wave player: RC-5, SENT, HDMI-CEC, HDLC out",
-    ("wave", ("in2",)): "Wave recorder: RC-5, SENT, HDMI-CEC, HDLC in",
+    ("wave", (0,)): "Wave player, for the codes of host/waves.py",
+    ("wave", ("in2",)): "Wave recorder, for the codes of host/waves.py",
+    ("biss", (0, 1)): "BiSS-C encoder",
+    ("stepper", (0,)): "Stepper motor driver (and a pin for the direction)",
+    ("pair", (0, 1)): "Two-wire wave player: TM1637, ARINC 429, MIL-STD-1553 out",
     ("bridge", (0, 1, 2, 3, 6, "in0")): "UART to SPI bridge, both ways",
 }
 

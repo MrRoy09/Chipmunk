@@ -2,12 +2,12 @@
 
 For slow codes that no other settings file covers: the host works out the wire as a row of
 levels, one per cell of time, and the chip puts them out with exact timing. The recorder does
-the opposite. host/waves.py has the codes: RC-5, SENT, HDMI-CEC and HDLC.
+the opposite. host/waves.py has the codes, and in LISTEN the cell and quiet time to record each.
 
 Player: push packed levels, there is no go. Between messages the wire rests. Push without a
 pause, a byte lasts 8 cells. Recorder: it starts at the first edge, looks at the middle of
-each cell and stops at a whole byte after 32 (or quiet=) cells without an edge, so the FIFO stays empty
-on a quiet wire. The resting level before the first edge is not in the bytes.
+each cell and stops at a whole byte after 32 (or quiet=) cells without an edge, so the
+FIFO stays empty on a quiet wire. The resting level before the first edge is not in the bytes.
 """
 import pathlib
 import sys

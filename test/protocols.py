@@ -10,6 +10,7 @@ import random
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent.parent / "host"))
+import biss_config  # noqa: E402
 import can_config  # noqa: E402
 import can_listen_config  # noqa: E402
 import dali_config  # noqa: E402
@@ -28,12 +29,14 @@ import mdio_config  # noqa: E402
 import nec_config  # noqa: E402
 import nec_listen_config  # noqa: E402
 import onewire_config  # noqa: E402
+import pair_config  # noqa: E402
 import ps2_config  # noqa: E402
 import quadrature_config  # noqa: E402
 import rs485_config  # noqa: E402
 import servo_config  # noqa: E402
 import spi_target_config  # noqa: E402
 import ssi_config  # noqa: E402
+import stepper_config  # noqa: E402
 import swd_config  # noqa: E402
 import wave_config  # noqa: E402
 import wiegand_config  # noqa: E402
@@ -58,6 +61,7 @@ PROTOCOLS = {
     "nec_listen": nec_listen_config.c, "swd": swd_config.c, "mdio": mdio_config.c, "ssi": ssi_config.c,
     "quadrature": quadrature_config.c, "servo": servo_config.c, "ethernet": ethernet_config.c,
     "i2c_target": i2c_target_config.c, "wave_out": wave_config.play, "wave_in": wave_config.listen,
+    "biss": biss_config.c, "stepper": stepper_config.c, "pair": pair_config.c,
 }
 
 
