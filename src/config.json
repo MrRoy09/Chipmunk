@@ -21,6 +21,7 @@
 
   "//": "Hold slack margin - Increase them in case you are getting hold violations.",
   "PL_RESIZER_HOLD_SLACK_MARGIN": 0.2,
+  "SYNTH_STRATEGY": "AREA 0",
   "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.05,
 
   "//": "Wire resistance (kohm/um) and capacitance (pF/um). The PDK gives none, and the default is 2.5 times",
