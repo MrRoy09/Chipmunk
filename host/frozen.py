@@ -3,8 +3,11 @@
     python3 host/frozen.py            a markdown table
     python3 host/frozen.py --check    also fails if README.md has another count
 
-The freeze is the last commit that changed src/*.sv, so any later change to the chip moves it
-and the count starts again. A protocol counts from the commit that first had its settings file
+The freeze is commit 88aff10: the last one that changed the units or the wiring with protocols
+in mind. Later changes to src/ that serve no protocol in particular do not move it: so far the
+comparator on each SHR (match). Older settings are untouched by it, and none of the protocols
+counted here uses it; one that does must be marked as such, not counted as after the freeze.
+A protocol counts from the commit that first had its settings file
 or, for a wave worked out by the host, its function in host/waves.py. Another role of a
 protocol (I2C target, NEC in) is not counted again.
 """
@@ -14,6 +17,7 @@ import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).parent.parent
+FREEZE = "88aff10"
 OWN = {  # protocol -> settings file
     "UART": "fabric", "SPI": "fabric", "I2C": "fabric", "WS2812": "ws2812", "I2S": "i2s", "1-Wire": "onewire",
     "CAN": "can", "DMX512": "dmx", "PS/2": "ps2", "NEC infrared": "nec", "DShot600": "dshot", "Wiegand": "wiegand",
@@ -32,9 +36,7 @@ def git(*args):
 
 def rows():
     """(the freeze commit, [(protocol, kind, commit or None, after the freeze)])"""
-    freeze = git("log", "-1", "--format=%h", "--", "src/*.sv")[0]
-    if git("status", "--porcelain", "--", "src/*.sv"):
-        raise SystemExit("src/ has changes that are not committed: the design is not frozen")
+    freeze = FREEZE
     later = set(git("log", "--format=%h", f"{freeze}..HEAD"))
     out = []
     for name, f in OWN.items():

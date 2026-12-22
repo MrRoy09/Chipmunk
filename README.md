@@ -50,6 +50,7 @@ UART, an SPI controller, an I2C controller, or several at once. No instructions 
 | `test/stepper_config.py` | example: stepper motor driver, an exact number of steps |
 | `test/wave_config.py` | example: plays and records any slow wave on one wire |
 | `test/pair_config.py` | example: plays any slow wave on two wires |
+| `test/match_config.py` | example: a UART listener that keeps only the bytes it is asked for |
 | `host/waves.py` | the waves of 15 protocols, worked out by the host for the players and the recorder |
 | `host/frozen.py` | counts the protocols added after the chip design was frozen, from git |
 | `test/protocols.py` | every protocol by itself, for `place.py`; run it to count which sets fit |
@@ -66,7 +67,7 @@ make formal        # bounded proof of uart_tx (docker: hdlc/formal:all)
 make area          # logic loop check, cells and area (docker: hdlc/yosys)
 ```
 
-Current size (`make area`): about 465,000 um^2 before place and route; the layout fills 61% of the 8x4 tiles.
+Current size (`make area`): about 465,000 um^2 before place and route; the layout fills 57% of the 8x4 tiles.
 
 What each protocol uses, out of the number on the chip (`python3 host/usage.py`):
 
@@ -123,9 +124,15 @@ All of these run in simulation; none has been tried on a real device yet.
 
 42 protocols: 10 before the chip design was frozen at `88aff10` and 32 after it (17 with settings of their own, 15 worked out by the host).
 `python3 host/frozen.py` works this out from git and lists every protocol with the commit that
-added it. The freeze is the last commit that changed `src/*.sv`, so a later change to the chip
-would start the count again. The waves come from the host: the chip plays and records them with
+added it. The freeze is `88aff10`. One thing was added to the chip after it, for no protocol in
+particular: a comparator on each SHR (below). None of the 42 uses it, and their settings did not
+change. The waves come from the host: the chip plays and records them with
 exact timing but knows nothing of the protocol.
+
+Each SHR compares its 8 bits with a value under a mask, both set by the host, and offers the
+result to the FSMs and GLUEs of its block as `match`. An FSM row can wait for a byte and
+branch on it, which lets the chip answer to an address or drop bytes meant for others without
+the host. `test/match_config.py` is the example.
 
 Not done yet: I2C controller repeated start and clock stretching.
 

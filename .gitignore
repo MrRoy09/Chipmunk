@@ -14,3 +14,7 @@ synth/pdk
 synth/area.txt
 formal/uart_tx
 .claude/settings.local.json
+
+# Working documents, kept local for now. docs/info.md and docs/connections.md were
+# committed earlier, so git keeps tracking them.
+docs/

@@ -1,7 +1,8 @@
 // The units, the crossbar between them, and the registers the host writes.
 //
 // Two identical halves, each with 4 PIN, 3 OUT, 2 IN, 6 CNT, 2 SHR (each with a TX and an
-// RX FIFO), 12 GLUE and 2 FSM (of 16 and 8 rows). A smaller third block with 2 PIN, 1 OUT,
+// RX FIFO, and a comparator on its 8 bits), 12 GLUE and 2 FSM (of 16 and 8 rows).
+// A smaller third block with 2 PIN, 1 OUT,
 // 1 IN, 4 CNT, 1 SHR, 8 GLUE and 1 FSM of 8 rows. One CRC that listens to half 0 and is
 // heard by both halves. OUT and IN are pins that only go one way; an IN is a PIN that never
 // drives. The third block has no pads of its own: PIN 8 and 9 can take over the pads of
@@ -22,7 +23,8 @@
 // host/chipmunk.py writes this for you.
 //   000 + 8c   CNT c   0-1 period, 2-3 start_value, 4 start, 5 en     [12-15: 0C0 on]
 //   060 + 8s   SHR s   0 {from[1:0], link, 0, start_bit, lsb_first},
-//                      1 load, 2 shift, 3 din, 4 RX push              [4: 0E0, no link]
+//                      1 load, 2 shift, 3 din, 4 RX push,
+//                      5 match value, 6 match mask                    [4: 0E0, no link]
 //   080 + 4p   PIN p   0 {take the pad, open_drain}, 1 out, 2 oe      [8-9: 0E8 on]
 //   0A0 + o    OUT o   out; bit 7 of OUT 6: take the pad
 //   0A8 + x    CROSS x which GLUE                                     [8-11: 0F8 on]
@@ -34,6 +36,7 @@
 //   250 + 80f  FSM f+2 4r+0..2 row r, 20-27 inputs 0-7 (8 rows)       [4: 300]
 //
 // TX FIFO s is popped by SHR s's load; the bytes use fixed wires.
+// SHR s's match (see src/shr.sv) is offered to the FSMs and GLUEs of its block.
 // With link set, TX FIFO s takes its bytes from RX FIFO `from` instead of the host,
 // one per clock while there is a byte and room. Only one link per RX FIFO.
 // Only odd CNTs may count their partner's tick, so ticks cannot form a loop.
@@ -89,7 +92,7 @@ module fabric (
   // level, rise and fall, per block: 4 PINs, then 2 INs
   wire [17:0] tick, level, rise, fall;
   wire [11:0] fsm_out, small_out;  // FSM 0-1, FSM 2-4
-  wire [ 5:0] dout;
+  wire [ 5:0] dout, match;
   wire [35:0] y;
   wire crc_out, crc_zero;
   reg  [11:0] crossed;
@@ -99,6 +102,7 @@ module fabric (
   assign {fall[17], fall[15:14]} = '0;
   assign fsm_out[11:8] = '0;
   assign dout[5] = 1'b0;
+  assign match[5] = 1'b0;
   assign y[35:32] = '0;
 
   // ---- signals within one block, by select number ----
@@ -115,6 +119,7 @@ module fabric (
   localparam logic [63:0] FULL  = 64'h3 << 48;
   localparam logic [63:0] CRC   = 64'h1 << 50;
   localparam logic [63:0] ZERO  = 64'h1 << 51;
+  localparam logic [63:0] MATCH = 64'h3 << 56;
 
   wire [63:0] half[3];
   // ---- what a GLUE can hear, by GLUE numbering ----
@@ -126,11 +131,11 @@ module fabric (
   wire [5:0] go_all = {1'b0, go}, empty_all = {1'b0, tx_empty}, full_all = {1'b0, rx_full};
   for (genvar h = 0; h < 3; h++) begin : g_half
     wire [1:0] sum = h < 2 ? {crc_zero, crc_out} : 2'b0;
-    assign half[h] = {8'b0, small_out[4*h+:4], sum, full_all[2*h+:2], empty_all[2*h+:2],
+    assign half[h] = {6'b0, match[2*h+:2], small_out[4*h+:4], sum, full_all[2*h+:2], empty_all[2*h+:2],
                       dout[2*h+:2], fsm_out[4*h+:4],
                       level[6*h+:6], fall[6*h+:6], rise[6*h+:6], go_all[2*h+:2], tick[6*h+:6],
                       y[12*h+:12], 1'b1, 1'b0};
-    assign heard[h] = {4'b0, others[h][5:4], small_out[4*h+:4], sum, others[h][3:0], go_all[2*h+:2],
+    assign heard[h] = {2'b0, match[2*h+:2], others[h][5:4], small_out[4*h+:4], sum, others[h][3:0], go_all[2*h+:2],
                        full_all[2*h+:2], empty_all[2*h+:2], fall[6*h+:6], rise[6*h+:6], level[6*h+:6],
                        fsm_out[4*h+:4], y[12*h+:12], dout[2*h+:2], tick[6*h+:6]};
   end
@@ -139,22 +144,24 @@ module fabric (
     pick = offered[sel];
   endfunction
 
-  // GLUE input k is offered signal i if bit 60*k+i of REACH is set. Every signal reaches one
-  // input, 20 of them two. Signals that meet in one GLUE need different inputs; the table was
+  // GLUE input k is offered signal i if bit 62*k+i of REACH is set. Every signal reaches one
+  // input, 22 of them two. Signals that meet in one GLUE need different inputs; the table was
   // found by a search over all protocols. host/chipmunk.py has the same one.
-  localparam logic [4*60-1:0] REACH = {  // input 3 first
-    60'h3580c626ba008c8,
-    60'h8423245405c740a,
-    60'h635011034210625,
-    60'h0aac58885029332};
+  // Signals 60 and 61, the two matches, came later and sit on top, so that no select number
+  // of an older signal moved: 60 on inputs 1 and 3, 61 on inputs 0 and 2.
+  localparam logic [4*62-1:0] REACH = {  // input 3 first
+    62'h13580c626ba008c8,
+    62'h28423245405c740a,
+    62'h1635011034210625,
+    62'h20aac58885029332};
 
   // The r-th signal that GLUE input k is offered, or 63 if there are not that many.
   function automatic int offer(input int k, input int r);
     int left;
     left = r;
     offer = 63;
-    for (int i = 0; i < 60; i++)
-      if (REACH[60*k+i]) begin
+    for (int i = 0; i < 62; i++)
+      if (REACH[62*k+i]) begin
         if (left == 0) offer = i;
         left = left - 1;
       end
@@ -175,7 +182,7 @@ module fabric (
 
   for (genvar s = 0; s < 5; s++) begin : g_shr
     localparam logic [63:0] OTHER = 64'h1 << (44 + ((s ^ 1) % 2));
-    wire [39:0] r = cfg[8*((s < 4 ? 'h60 : 'hC0)+8*s)+:40];
+    wire [55:0] r = cfg[8*((s < 4 ? 'h60 : 'hC0)+8*s)+:56];
     wire load = pick(half[s/2] & (GLUE | GO | TICK | FALL), r[13:8]);
     wire shift = pick(half[s/2] & (GLUE | TICK | RISE | FALL), r[21:16]);
     wire din = pick(half[s/2] & (ONE | GLUE | LEVEL | OTHER), r[29:24]);
@@ -194,7 +201,8 @@ module fabric (
     end
     wire [7:0] tx_byte, rx_byte;
     shr u (.clk, .rst_n, .lsb_first(r[0]), .start_bit(r[1]), .load, .shift, .din,
-           .data_in(tx_byte), .dout(dout[s]), .data_out(rx_byte));
+           .data_in(tx_byte), .match_value(r[47:40]), .match_mask(r[55:48]),
+           .dout(dout[s]), .data_out(rx_byte), .match(match[s]));
     fifo tx (.clk, .rst_n, .clear(tx_clear[s]), .push(push_tx),
              .data_in(tx_in), .pop(load), .data_out(tx_byte),
              .empty(tx_empty[s]), .full(tx_full[s]));
@@ -241,7 +249,7 @@ module fabric (
   function automatic logic [63:0] fsm_list(input int k);
     logic [7:0] b;
     b = (8'd1 << k) | (8'd1 << ((k + 7) % 8)) | (8'd1 << ((k + 5) % 8));
-    fsm_list = {8{b}} & (GLUE | TICK | GO | RISE | FALL | LEVEL | EMPTY | FULL | ZERO);
+    fsm_list = {8{b}} & (GLUE | TICK | GO | RISE | FALL | LEVEL | EMPTY | FULL | ZERO | MATCH);
   endfunction
 
   // offered[h][k]: the signals that input k of a GLUE in block h chooses from

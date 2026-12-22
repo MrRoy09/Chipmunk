@@ -9,7 +9,7 @@
 
 Signals: 0 1 cnt<0-15> (tick) shr<0-4> (dout) glue<0-31> fsm<0-4>.<0-3>
 pin<0-9>.level/.rise/.fall in<0-4>.level/.rise/.fall txempty<0-4> rxfull<0-4> go<0-4>
-cross<0-11> crc crczero
+cross<0-11> crc crczero match<0-4> (SHR's bits equal its match value; FSMs and GLUEs only)
 
 The chip has two identical halves and a smaller third block. Half 0 has CNT 0-5, SHR 0-1, GLUE 0-11, FSM 0 and 2, PIN 0-3,
 OUT 0-2, IN 0-1, go 0-1 and the inputs of the CRC; half 1 has as many again. Block 2 has
@@ -28,21 +28,22 @@ import re
 # name -> (first select, how many per half)
 HALF = {"glue": (2, 12), "cnt": (14, 6), "go": (20, 2), "rise": (22, 6), "fall": (28, 6),
         "level": (34, 6), "fsm": (40, 4), "shr": (44, 2), "txempty": (46, 2), "rxfull": (48, 2),
-        "crc": (50, 1), "crczero": (51, 1), "small": (52, 4), "cross": (None, 4)}  # small: FSM 2 and 3, 8 rows
+        "crc": (50, 1), "crczero": (51, 1), "small": (52, 4), "match": (56, 2),
+        "cross": (None, 4)}  # small: FSM 2 and 3, 8 rows
 # How many there are: the third block is numbered like a half but lacks some of each kind.
-COUNT = {"glue": 32, "cnt": 16, "go": 5, "fsm": 8, "shr": 5, "txempty": 5, "rxfull": 5,
+COUNT = {"glue": 32, "cnt": 16, "go": 5, "fsm": 8, "shr": 5, "txempty": 5, "rxfull": 5, "match": 5,
          "small": 12, "cross": 12, "crc": 1, "crczero": 1}
 CROSS = [(4, 5, 6, 7, 8, 9), (0, 1, 2, 3, 10, 11), (0, 1, 4, 5)]  # which ones each block hears
 PADS = {"pin8": "pin3", "pin9": "pin7", "out6": "out2", "in4": "in3"}  # what block 2 borrows
 # The order in which a GLUE numbers its own block; then come four CROSS wires to it,
-# the CRC, the small FSM of its own block and two more CROSS wires.
+# the CRC, the small FSM of its own block, two more CROSS wires and the two matches.
 HEARD = ["cnt", "shr", "glue", "fsm", "level", "rise", "fall", "txempty", "rxfull", "go"]
 SINGLE = {"crc", "crczero"}  # one of these on the chip, offered to both halves
 # Bit i of REACH[k]: GLUE input k is offered signal i.
-REACH = [0x0aac58885029332,
-         0x635011034210625,
-         0x8423245405c740a,
-         0x3580c626ba008c8]
+REACH = [0x20aac58885029332,
+         0x1635011034210625,
+         0x28423245405c740a,
+         0x13580c626ba008c8]
 
 EDGES = {"rise", "fall"}
 OFFERS = {
@@ -54,7 +55,7 @@ OFFERS = {
     "shr.push": {"glue", "cnt"},
     "pin.out": {"1", "shr", "glue", "fsm", "crc"},
     "pin.oe": {"1", "glue", "fsm"},
-    "fsm.in": {"glue", "cnt", "go", "level", "txempty", "rxfull", "crczero"} | EDGES,
+    "fsm.in": {"glue", "cnt", "go", "level", "txempty", "rxfull", "crczero", "match"} | EDGES,
     "cross": {"glue"},
     "crc.clear": {"glue", "go", "fsm"},
     "crc.en": {"glue", "cnt"} | EDGES,
@@ -73,7 +74,7 @@ def parse(name):
     elif m := re.fullmatch(r"fsm([0-4])\.([0-3])", name):
         f = int(m[1])
         kind, n = ("fsm", 4 * f + int(m[2])) if f < 2 else ("small", 4 * (f - 2) + int(m[2]))
-    elif m := re.fullmatch(r"(cnt|shr|glue|txempty|rxfull|go|cross)(\d+)", name):
+    elif m := re.fullmatch(r"(cnt|shr|glue|txempty|rxfull|go|cross|match)(\d+)", name):
         kind, n = m[1], int(m[2])
     elif name in SINGLE:
         kind, n = name, 0
@@ -100,6 +101,8 @@ def glue_index(half, name):
         return first + 4 + (kind == "crczero")
     if kind == "small" and n // 4 == half:
         return first + 6 + n % 4
+    if kind == "match" and n // 2 == half:
+        return first + 12 + n % 2
     raise ValueError(f"{name} is not heard in block {half}, use a CROSS wire")
 
 
@@ -189,8 +192,11 @@ class Config:
         self._put(a + 5, self._local("cnt.en", c, 6, en))
 
     @kept
-    def shr(self, s, lsb_first=0, start_bit=0, load="0", shift="0", din="0", push="0", link=None):
-        """link=r feeds TX FIFO s from RX FIFO r instead of from the host."""
+    def shr(self, s, lsb_first=0, start_bit=0, load="0", shift="0", din="0", push="0", link=None,
+            match=None, mask=0xFF):
+        """link=r feeds TX FIFO s from RX FIFO r instead of from the host.
+        match=v makes the signal match<s> 1 while the SHR's bits that mask picks equal v's.
+        The bits are numbered as in the byte the host reads or queues."""
         a = 0x60 + 8 * s if s < 4 else 0xE0
         if link is not None:
             if link not in range(4) or s == 4:
@@ -202,6 +208,11 @@ class Config:
         self._put(a, lsb_first | start_bit << 1 | (0 if link is None else 4 | link << 4))
         for i, (port, name) in enumerate([("load", load), ("shift", shift), ("din", din), ("push", push)]):
             self._put(a + 1 + i, self._local(f"shr.{port}", s, 2, name))
+        if match is not None:
+            if not (0 <= match < 256 and 0 <= mask < 256):
+                raise ValueError(f"shr{s}: match and mask are bytes")
+            self._put(a + 5, match)
+            self._put(a + 6, mask)
 
     @kept
     def pin(self, p, out="0", oe="0", open_drain=0):

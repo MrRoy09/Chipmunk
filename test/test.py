@@ -30,6 +30,7 @@ import ethernet_config  # noqa: E402
 import hx711_config  # noqa: E402
 import i2c_target_config  # noqa: E402
 import jtag_config  # noqa: E402
+import match_config  # noqa: E402
 import ps2_config  # noqa: E402
 import wave_config  # noqa: E402
 import waves  # noqa: E402
@@ -896,6 +897,21 @@ async def test_five_with_spi_in_the_third_block(dut):
         got = await five.read("ps2", 6)
         assert [ps2_config.check(*got[i:i + 2]) for i in range(0, 6, 2)] == keys
         await five.nothing_left()
+
+
+@cocotb.test(timeout_time=6, timeout_unit="ms")
+async def test_uart_listener_keeps_only_its_bytes(dut):
+    """The SHR's comparator: of the bytes on the wire, only those whose upper half is 5 reach the host."""
+    await reset(dut)
+    host = Host(dut)
+    await host.configure(match_config.c)
+    data = [0x5A, 0xA5, 0x53, 0x4F, 0x50, 0xF5, 0x05, 0x5F]
+    for byte in data:
+        await uart_talker(dut, [byte])
+        assert int(dut.p1.value) == (byte >> 4 == 5), f"the FSM is wrong about {byte:#x}"
+    mine = [b for b in data if b >> 4 == 5]
+    assert await host.read(1, len(mine)) == mine
+    assert await host.message([*cm.status(), 0]) == [0x00, 0x0F, 0x0F, 0x05], "another byte was kept"
 
 
 @cocotb.test(timeout_time=2, timeout_unit="ms")

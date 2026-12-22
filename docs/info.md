@@ -9,7 +9,7 @@ and a crossbar that connects them:
 | OUT | 6 | drives a pin |
 | IN | 4 | listens to a pin, finds edges |
 | CNT | 16 | counts clocks or events and ticks |
-| SHR | 5 | 8-bit shift register with a TX and an RX FIFO |
+| SHR | 5 | 8-bit shift register with a TX and an RX FIFO, and a comparator on its 8 bits |
 | GLUE | 32 | any function of 4 signals, with a flip-flop |
 | FSM | 5 | steps through a table of up to 16 states (two of them) or 8 (the other three) |
 | CRC | 1 | checksum of 1 to 16 bits, worked out as the bits go by |

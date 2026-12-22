@@ -1,11 +1,11 @@
-// Self-check for shr: UART send, UART receive and SPI exchange, all 256 bytes.
+// Self-check for shr: UART send, UART receive, the comparator and SPI exchange, all 256 bytes.
 `default_nettype none
 `timescale 1ns / 1ps
 
 module shr_tb;
   reg clk = 0, rst_n = 0, lsb_first = 1, start_bit = 1, load = 0, shift = 0, din = 1;
-  reg [7:0] data_in = 0;
-  wire dout;
+  reg [7:0] data_in = 0, match_value = 0, match_mask = 0;
+  wire dout, match;
   wire [7:0] data_out;
   integer v, i;
   reg [9:0] frame;
@@ -59,6 +59,17 @@ module shr_tb;
       for (i = 0; i < 9; i = i + 1) do_shift(frame[i]);
       check(data_out === v[7:0], "uart recv");
 
+      // The comparator, on the byte just received: equal, one bit off, that bit
+      // masked out, and no mask at all.
+      match_value = v[7:0]; match_mask = 8'hFF;
+      #1 check(match === 1'b1, "match equal");
+      match_value = v[7:0] ^ (8'd1 << (v % 8));
+      #1 check(match === 1'b0, "match differ");
+      match_mask = ~(8'd1 << (v % 8));
+      #1 check(match === 1'b1, "match masked");
+      match_value = ~v[7:0]; match_mask = 8'h00;
+      #1 check(match === 1'b1, "match nomask");
+
       // SPI, b7 first: send v while receiving another byte.
       lsb_first = 0; start_bit = 0;
       other = v[7:0] ^ 8'hA6;
@@ -69,7 +80,7 @@ module shr_tb;
       end
       check(data_out === other, "spi recv");
     end
-    $display("shr: PASS (256 bytes: uart send, uart receive, spi exchange)");
+    $display("shr: PASS (256 bytes: uart send, uart receive, comparator, spi exchange)");
     $finish;
   end
 endmodule

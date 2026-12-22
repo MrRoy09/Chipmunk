@@ -71,7 +71,7 @@ class Recorder(chipmunk.Config):
             self.wires.append((self.unit, (m[1], int(m[2]))))
             return
         kind, n = chipmunk.parse(str(name))
-        kind = {"txempty": "shr", "rxfull": "shr",
+        kind = {"txempty": "shr", "rxfull": "shr", "match": "shr",
                 "crczero": "crc"}.get(kind, kind)
         if kind in ("fsm", "small"):  # small: FSM 2 to 4
             kind, n = "fsm", n // 4 + (2 if kind == "small" else 0)
@@ -112,7 +112,7 @@ def table():
     rows = {}
     for path in sorted((ROOT / "test").glob("*_config.py")):
         name = path.stem.removesuffix("_config")
-        if name in ("link", "place", "cross"):  # tests of the hardware, not protocols
+        if name in ("link", "place", "cross", "match"):  # tests of the hardware, not protocols
             continue
         c = importlib.import_module(path.stem).c
         for g in c.groups():

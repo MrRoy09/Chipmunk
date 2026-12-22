@@ -4,7 +4,7 @@
 `timescale 1ns / 1ps
 
 module crossbar_tb;
-  localparam int N = 263, V = 147;  // inputs, signals
+  localparam int N = 263, V = 152;  // inputs, signals
   reg clk = 0, rst_n = 0, cfg_we = 0;
   reg [9:0] cfg_addr = 0;
   reg [7:0] cfg_data = 0;
@@ -62,6 +62,7 @@ module crossbar_tb;
       force dut.crc_zero = v[122];
       force dut.small_out = v[134:123];
       force dut.crossed = v[146:135];
+      force dut.match = {1'b0, v[151:147]};
       #1;
     end
   endtask

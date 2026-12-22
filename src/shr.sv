@@ -3,6 +3,11 @@
 // load takes data_in and wins over shift. Each shift moves one bit out towards
 // dout and takes din into the empty end. lsb_first picks the direction.
 // start_bit inserts one extra 0 ahead of the byte (UART start bit).
+//
+// match is 1 while every bit that match_mask picks equals the same bit of match_value.
+// It looks at the register on every clock, so it is only "this byte" at the moment a
+// byte is complete, and finds a pattern in a bit stream at any other time. With the
+// mask at 0, as after reset, it is always 1.
 
 `default_nettype none
 
@@ -15,8 +20,11 @@ module shr (
     input  wire       shift,
     input  wire       din,
     input  wire [7:0] data_in,
+    input  wire [7:0] match_value,
+    input  wire [7:0] match_mask,
     output wire       dout,
-    output wire [7:0] data_out
+    output wire [7:0] data_out,
+    output wire       match
 );
 
   reg [7:0] bits;
@@ -26,6 +34,7 @@ module shr (
 
   assign dout     = start_bit ? lead : exit_bit;
   assign data_out = bits;
+  assign match    = ((bits ^ match_value) & match_mask) == 8'd0;
 
   // Resets to all 1s so an idle line sits high.
   always_ff @(posedge clk) begin

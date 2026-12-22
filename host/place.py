@@ -18,8 +18,8 @@ from chipmunk import PADS, Config, fsm_places, glue_places
 PER_HALF = {"cnt": 6, "glue": 12, "shr": 2, "fsm": 1, "small": 1, "pin": 4, "out": 3, "in": 2}
 THIRD = {"cnt": 4, "glue": 8, "shr": 1, "fsm": 0, "small": 1, "pin": 2, "out": 1, "in": 1}
 SIZE = [PER_HALF, PER_HALF, THIRD]  # numbered like a half, but with fewer of each
-SIGNAL = re.compile(r"(cnt|glue|shr|fsm|pin|in|go|txempty|rxfull)(\d+)")
-LANE = ("go", "txempty", "rxfull")  # numbered like the SHRs
+SIGNAL = re.compile(r"(cnt|glue|shr|fsm|pin|in|go|txempty|rxfull|match)(\d+)")
+LANE = ("go", "txempty", "rxfull", "match")  # numbered like the SHRs
 
 
 class NoRoom(ValueError):
