@@ -11,9 +11,9 @@ module link_tb;
   reg cfg_we = 0;
   reg [9:0] cfg_addr = 0;
   reg [7:0] cfg_data = 0, tx_data = 0;
-  reg [3:0] go = 0, tx_push = 0, tx_clear = 0, rx_pop = 0, rx_clear = 0;
-  wire [3:0] tx_empty, tx_full, rx_empty, rx_full;
-  wire [31:0] rx_data;
+  reg [4:0] go = 0, tx_push = 0, tx_clear = 0, rx_pop = 0, rx_clear = 0;
+  wire [4:0] tx_empty, tx_full, rx_empty, rx_full;
+  wire [39:0] rx_data;
   wire [7:0] pad_out, pad_oe;
   fabric dut (.*, .only_in(4'hF), .only_out(), .pad_in(8'hFF));
 
@@ -51,7 +51,7 @@ module link_tb;
       // Off: a byte in RX FIFO s stays there.
       push(s, 8'hA5); pulse(s);
       repeat (5) @(negedge clk);
-      if (rx_empty[s] || tx_empty !== 4'hF) $fatal(1, "%0d to %0d: moved without a link", s, d);
+      if (rx_empty[s] || tx_empty !== 5'h1F) $fatal(1, "%0d to %0d: moved without a link", s, d);
       // On: it moves by itself.
       q = {8'hA5};
       set(10'h60 + 8 * d, 8'h04 | s << 4);
@@ -60,7 +60,7 @@ module link_tb;
       if (s == d) begin  // the byte goes round and round
         repeat (3) begin
           pulse(s);
-          if (!rx_empty[s] || tx_empty !== ~(4'd1 << s)) $fatal(1, "%0d to itself: lost the byte", s);
+          if (!rx_empty[s] || tx_empty !== ~(5'd1 << s)) $fatal(1, "%0d to itself: lost the byte", s);
         end
         tx_clear = 4'd1 << s; @(negedge clk) tx_clear = 0;
       end else begin
@@ -85,14 +85,14 @@ module link_tb;
         while (held > 0) begin pulse(d); take(d, q.pop_front()); held = held - 1; end
       end
       set(10'h60 + 8 * d, 8'h00);
-      if (tx_empty !== 4'hF || rx_empty !== 4'hF) $fatal(1, "%0d to %0d: bytes left over", s, d);
+      if (tx_empty !== 5'h1F || rx_empty !== 5'h1F) $fatal(1, "%0d to %0d: bytes left over", s, d);
     end
 
     // Two links at once: 0 to 3 and 1 to 0, moving on the same clocks.
     for (i = 0; i < 6; i = i + 1) begin push(0, 8'h10 + i); push(1, 8'h20 + i); go = 4'b0011; @(negedge clk) go = 0; repeat (3) @(negedge clk); end
     set(10'h78, 8'h04); set(10'h60, 8'h14);
     repeat (10) @(negedge clk);
-    if (tx_empty !== 4'b0110 || rx_empty !== 4'hF) $fatal(1, "two links: tx_empty %b, rx_empty %b", tx_empty, rx_empty);
+    if (tx_empty !== 5'b10110 || rx_empty !== 5'h1F) $fatal(1, "two links: tx_empty %b, rx_empty %b", tx_empty, rx_empty);
     for (i = 0; i < 6; i = i + 1) begin pulse(3); take(3, 8'h10 + i); end
     // TX 0 now feeds SHR 0, whose bytes go on through RX 0 to TX 3.
     for (i = 0; i < 6; i = i + 1) begin pulse(0); pulse(3); take(3, 8'h20 + i); end

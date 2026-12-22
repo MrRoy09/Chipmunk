@@ -1,6 +1,6 @@
 """Put several protocols on the chip at once.
 
-    chip, where = place({"spi": SPI, "i2c": I2C, ...})     each a Config that uses one half
+    chip, where = place({"spi": SPI, "i2c": I2C, ...})     each a Config that uses one block
     where["spi"]["pin3"]   -> "out1", where["spi"]["shr0"] -> "shr2", ...
 
 It moves each protocol to free units and gives a new Config, or raises NoRoom. A pin that
@@ -13,9 +13,11 @@ import random
 import re
 from collections import Counter
 
-from chipmunk import Config
+from chipmunk import PADS, Config, fsm_places, glue_places
 
 PER_HALF = {"cnt": 6, "glue": 12, "shr": 2, "fsm": 1, "small": 1, "pin": 4, "out": 3, "in": 2}
+THIRD = {"cnt": 4, "glue": 8, "shr": 1, "fsm": 0, "small": 1, "pin": 2, "out": 1, "in": 1}
+SIZE = [PER_HALF, PER_HALF, THIRD]  # numbered like a half, but with fewer of each
 SIGNAL = re.compile(r"(cnt|glue|shr|fsm|pin|in|go|txempty|rxfull)(\d+)")
 LANE = ("go", "txempty", "rxfull")  # numbered like the SHRs
 
@@ -77,7 +79,7 @@ class Protocol:
         self.count = Counter(c[0] for c in self.choice.values())
 
     def numbers(self, free, rng):
-        """A random choice among the free units of a half: old name -> new name, or None."""
+        """A random choice among the free units of a block: old name -> new name, or None."""
         free = {kind: rng.sample(sorted(units), len(units)) for kind, units in free.items()}
         new = {}
         for pair in self.pairs:
@@ -94,6 +96,36 @@ class Protocol:
             new[u] = f"fsm{2 + free[kind].pop()}" if kind == "small" else f"{kind}{free[kind].pop()}"
         return new
 
+    def settle(self, half, new, free, rng, steps=300):
+        """Swap numbers until no GLUE or FSM has signals that compete for its inputs, or None."""
+        groups = [(glue_places, args[2:]) if kind == "glue" else (fsm_places, tuple(args[1]))
+                  for kind, args, _ in self.calls if kind in ("glue", "fsm")]
+        paired = {f"cnt{2 * p + i}" for p in self.pairs for i in (0, 1)}
+
+        def stuck(new):
+            return [names for places, names in groups if places(half, renamed(names, new)) is None]
+        bad = stuck(new)
+        for _ in range(steps):
+            if not bad:
+                return new
+            name = SIGNAL.match(rng.choice([s for s in rng.choice(bad) if SIGNAL.match(s)]))
+            unit = f"shr{name[2]}" if name[1] in LANE else name[0]
+            kind, a = re.fullmatch(r"([a-z]+)(\d+)", new[unit]).groups()
+            if kind == "fsm":
+                continue  # nothing to swap with
+            a, b = int(a), rng.randrange(SIZE[half][kind]) + PER_HALF[kind] * half
+            mine = {v: u for u, v in new.items()}
+            swap = {a: b, b: a}
+            if {mine.get(f"{kind}{n}") for n in (a, b)} & paired:  # partners move together
+                swap = {a & ~1: b & ~1, a | 1: b | 1, b & ~1: a & ~1, b | 1: a | 1}
+            if any(n not in free[kind] and f"{kind}{n}" not in mine for n in swap):
+                continue  # another protocol has it
+            trial = {**new, **{mine[f"{kind}{n}"]: f"{kind}{to}" for n, to in swap.items() if f"{kind}{n}" in mine}}
+            still = stuck(trial)
+            if len(still) <= len(bad) or rng.random() < 0.03:
+                new, bad = trial, still
+        return None if bad else new
+
     def add(self, chip, new):
         for kind, args, kw in self.calls:
             if kind == "crc":
@@ -107,40 +139,64 @@ class Protocol:
             getattr(chip, kind)(int(n), *renamed(args[1:], new), **kw)
 
 
-def place(configs, seed=0, tries=200):
+def fill(half, mine, rng, lent=(), orders=12, tries=4):
+    """Numbers for all protocols of one block, without the lent pins: name -> {old: new}, or None. Those with CNT pairs
+    and pins that go both ways first, while there is most choice; if that fails, any order."""
+    order = sorted(mine, key=lambda n: (-len(mine[n].pairs), -mine[n].count["pin"]))
+    for _ in range(orders):
+        free = {k: {n * half + i for i in range(SIZE[half][k]) if f"{k}{n * half + i}" not in lent}
+                for k, n in PER_HALF.items()}
+        where = {}
+        for name in order:
+            for _ in range(tries):
+                new = mine[name].numbers(free, rng)
+                new = new and mine[name].settle(half, new, free, rng)
+                if new:
+                    break
+            else:
+                break
+            where[name] = new
+            for unit in new.values():
+                kind, n = re.fullmatch(r"([a-z]+)(\d+)", unit).groups()
+                if kind == "fsm" and int(n) >= 2:
+                    kind, n = "small", int(n) - 2
+                free[kind].remove(int(n))
+        if len(where) == len(mine):
+            return where
+        order = rng.sample(order, len(order))
+    return None
+
+
+def place(configs, seed=0):
     rng = random.Random(seed)
     protocols = {name: Protocol(c) for name, c in configs.items()}
-    for halves in itertools.product((0, 1), repeat=len(protocols)):
-        if any(p.crc and h for p, h in zip(protocols.values(), halves)) or sum(p.crc for p in protocols.values()) > 1:
+    if sum(p.crc for p in protocols.values()) > 1:
+        raise NoRoom("there is one CRC")
+    failed = set()  # groups that did not fit in a block, so they are tried once
+    for blocks in sorted(itertools.product((0, 1, 2), repeat=len(protocols)), key=lambda b: b.count(2)):
+        if any(p.crc and b for p, b in zip(protocols.values(), blocks)):
             continue
-        chip, where = Config(), {}
-        for h in (0, 1):
-            mine = {n: p for (n, p), at in zip(protocols.items(), halves) if at == h}
+        where, lent = {}, set()
+        for h in (2, 0, 1):  # the third block first, because it borrows pads from the halves
+            mine = {n: p for (n, p), at in zip(protocols.items(), blocks) if at == h}
             total = sum((p.count for p in mine.values()), Counter())
-            if any(total[k] > PER_HALF[k] for k in ("cnt", "glue", "shr", "fsm", "pin")) or total["fsm"] + total["small"] > 2:
+            size = SIZE[h]
+            if (any(total[k] > size[k] for k in ("cnt", "glue", "shr", "fsm", "pin"))
+                    or total["fsm"] + total["small"] > size["fsm"] + size["small"]
+                    or sum(total[k] for k in ("pin", "out", "in")) > size["pin"] + size["out"] + size["in"]):
                 break
-            free = {k: set(range(n * h, n * (h + 1))) for k, n in PER_HALF.items()}
-            # Those with CNT pairs and pins that go both ways first, while there is most choice.
-            for name, p in sorted(mine.items(), key=lambda x: (-len(x[1].pairs), -x[1].count["pin"])):
-                for _ in range(tries):
-                    new = p.numbers(free, rng)
-                    if new is None:
-                        continue
-                    trial = Config()
-                    try:
-                        p.add(trial, new)
-                    except ValueError:  # signals that compete for the same GLUE inputs
-                        continue
-                    break
-                else:
-                    break
-                p.add(chip, new)
-                where[name] = new
-                for unit in new.values():
-                    kind, n = re.fullmatch(r"([a-z]+)(\d+)", unit).groups()
-                    if kind == "fsm" and int(n) >= 2:
-                        kind, n = "small", int(n) - 2
-                    free[kind].remove(int(n))
+            gone = {u for u in lent if int(re.search(r"\d+", u)[0]) // PER_HALF[u.rstrip("0123456789")] == h}
+            group = (h if gone or h == 2 else 0, *sorted(mine), *sorted(gone))
+            found = None if group in failed else fill(h, mine, rng, gone)
+            if found is None:
+                failed.add(group)
+                break
+            where |= found
+            if h == 2:
+                lent = {PADS[u] for new in found.values() for u in new.values() if u in PADS}
         if len(where) == len(protocols):
+            chip = Config()
+            for name in where:
+                protocols[name].add(chip, where[name])
             return chip, where
     raise NoRoom(", ".join(configs))

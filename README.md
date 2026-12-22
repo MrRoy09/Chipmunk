@@ -47,7 +47,7 @@ Current size (`make area`): about 400,000 um^2 before place and route, 32% of th
 
 What each protocol uses, out of the number on the chip (`python3 host/usage.py`):
 
-| Protocol | Pins (18) | CNT (12) | GLUE (24) | SHR (4) | FSM (4) | FSM states (48) | CRC (1) |
+| Protocol | Pins (18) | CNT (16) | GLUE (32) | SHR (5) | FSM (5) | FSM states (56) | CRC (1) |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | UART send | 1 | 1 | - | 1 | - | - | - |
 | UART receive | 1 | 2 | 3 | 1 | - | - | - |
@@ -64,8 +64,10 @@ What each protocol uses, out of the number on the chip (`python3 host/usage.py`)
 | CAN listener | 1 | 3 | 6 | 1 | 1 | 4 | - |
 | UART to SPI bridge, both ways | 6 | 6 | 12 | 3 | - | - | - |
 
-Pins are 8 both ways, 6 out only and 4 in only. Any two of the 13 single protocols fit at once,
-94% of the sets of three and 75% of the sets of four (`python3 test/protocols.py`).
+Pins are 8 both ways, 6 out only and 4 in only. The units sit in two equal halves and a smaller
+third block, which borrows its pins from the halves, and a protocol has to fit in one of the
+three. Any two of the 13 single protocols fit at once, 285 of the 286 sets of three, 98% of the
+sets of four and 91% of the sets of five (`python3 test/protocols.py`).
 
 All of these run in simulation; none has been tried on a real device yet.
 

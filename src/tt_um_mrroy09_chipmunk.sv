@@ -27,8 +27,8 @@ module tt_um_mrroy09_chipmunk (
   wire        cfg_we;
   wire [ 9:0] cfg_addr;
   wire [ 7:0] data;
-  wire [ 3:0] go, tx_push, tx_clear, tx_empty, tx_full, rx_pop, rx_clear, rx_empty, rx_full;
-  wire [31:0] rx_data;
+  wire [ 4:0] go, tx_push, tx_clear, tx_empty, tx_full, rx_pop, rx_clear, rx_empty, rx_full;
+  wire [39:0] rx_data;
   wire [ 7:0] pad_oe;
   wire [ 5:0] only_out;
   wire        miso;

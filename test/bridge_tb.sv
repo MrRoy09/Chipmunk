@@ -14,9 +14,9 @@ module bridge_tb;
   reg [9:0] cfg_addr = 0;
   reg [7:0] cfg_data = 0;
   wire [7:0] tx_data = 0;
-  wire [3:0] go = 0, tx_push = 0, tx_clear = 0, rx_pop = 0, rx_clear = 0;
-  wire [3:0] tx_empty, tx_full, rx_empty, rx_full;
-  wire [31:0] rx_data;
+  wire [4:0] go = 0, tx_push = 0, tx_clear = 0, rx_pop = 0, rx_clear = 0;
+  wire [4:0] tx_empty, tx_full, rx_empty, rx_full;
+  wire [39:0] rx_data;
   wire [7:0] pad_out, pad_oe;
   reg uart_in = 1, miso = 1, on = 0;
   fabric dut (.*, .only_in({3'b111, uart_in}), .only_out(), .pad_in({5'h1F, miso, 2'b11}));
@@ -78,7 +78,7 @@ module bridge_tb;
     end
     #(15 * BIT);
     if (at_spi != N || at_uart != N) $fatal(1, "only %0d on SPI and %0d back on the UART", at_spi, at_uart);
-    if (tx_empty !== 4'hF || rx_empty !== 4'hF) $fatal(1, "bytes left behind: %b %b", tx_empty, rx_empty);
+    if (tx_empty !== 5'h1F || rx_empty !== 5'h1F) $fatal(1, "bytes left behind: %b %b", tx_empty, rx_empty);
     $display("bridge: PASS (%0d bytes UART to SPI, %0d replies back, host silent)", at_spi, at_uart);
     $finish;
   end

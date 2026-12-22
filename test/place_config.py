@@ -9,7 +9,7 @@ if __name__ == "__main__":
     rng = random.Random(1)
     sets = 0
     while sets < 40:
-        names = rng.sample(sorted(PROTOCOLS), rng.choice((3, 4)))
+        names = rng.sample(sorted(PROTOCOLS), rng.choice((3, 4, 5)))
         try:
             chip, _ = place({n: PROTOCOLS[n] for n in names}, seed=sets)
         except NoRoom:

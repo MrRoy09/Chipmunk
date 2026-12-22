@@ -1,28 +1,37 @@
 // The units, the crossbar between them, and the registers the host writes.
 //
-// Two identical halves, each with 4 PIN, 3 OUT, 2 IN, 6 CNT, 2 SHR (each with a TX
-// and an RX FIFO), 12 GLUE and 2 FSM (of 16
-// and 8 rows), and one CRC that listens to half 0 and is heard
-// by both. OUT and IN are pins that only go one way; an IN is a PIN that never drives.
+// Two identical halves, each with 4 PIN, 3 OUT, 2 IN, 6 CNT, 2 SHR (each with a TX and an
+// RX FIFO), 12 GLUE and 2 FSM (of 16 and 8 rows). A smaller third block with 2 PIN, 1 OUT,
+// 1 IN, 4 CNT, 1 SHR, 8 GLUE and 1 FSM of 8 rows. One CRC that listens to half 0 and is
+// heard by both halves. OUT and IN are pins that only go one way; an IN is a PIN that never
+// drives. The third block has no pads of its own: PIN 8 and 9 can take over the pads of
+// PIN 3 and 7, OUT 6 that of OUT 2, and IN 4 hears the pad of IN 3.
 // The crossbar is one mux per unit input, with a 6-bit select:
-//   - most inputs choose from a short list of signals in their own half
-//   - each GLUE input chooses from half of what its GLUE can hear: every signal of
-//     its own half, the GLUEs of the other half, and the CRC. Every signal reaches
-//     two of the four inputs.
-// So the halves only talk through GLUEs. That keeps the wires short: when every GLUE
-// heard the whole chip, this many units could not be routed.
+//   - most inputs choose from a short list of signals in their own block
+//   - each FSM input chooses from three eighths of the signals its FSM may use. Signal i
+//     (its select number) reaches inputs i, i+1 and i+3, modulo 8
+//   - each GLUE input chooses from a third of what its GLUE can hear: every signal of its
+//     own block, some CROSS wires from the other blocks, and the CRC
+// The blocks only talk over CROSS wires. Each carries one GLUE, a clock late, to all GLUEs
+// of another block. That keeps the wires short: when every GLUE heard the whole chip, two
+// blocks could not be routed.
 // A select the input does not offer reads as 0. All registers reset to 0, which
 // leaves every PIN let go and every OUT low.
 //
-// Register map (byte addresses). host/chipmunk.py writes this for you.
-//   000 + 8c   CNT c   0-1 period, 2-3 start_value, 4 start, 5 en
-//   060 + 8s   SHR s   0 {from[1:0], link, 0, start_bit, lsb_first}, 1 load, 2 shift, 3 din, 4 RX push
-//   080 + 4p   PIN p   0 open_drain, 1 out, 2 oe
-//   0A0 + o    OUT o   out
+// Register map (byte addresses), with the third block's units in brackets.
+// host/chipmunk.py writes this for you.
+//   000 + 8c   CNT c   0-1 period, 2-3 start_value, 4 start, 5 en     [12-15: 0C0 on]
+//   060 + 8s   SHR s   0 {from[1:0], link, 0, start_bit, lsb_first},
+//                      1 load, 2 shift, 3 din, 4 RX push              [4: 0E0, no link]
+//   080 + 4p   PIN p   0 {take the pad, open_drain}, 1 out, 2 oe      [8-9: 0E8 on]
+//   0A0 + o    OUT o   out; bit 7 of OUT 6: take the pad
+//   0A8 + x    CROSS x which GLUE                                     [8-11: 0F8 on]
+//              0-3 half 0 to 1, 4-7 half 1 to 0; the third block hears 0, 1, 4 and 5
+//              8-9 third block to half 0, 10-11 third block to half 1
 //   0B0        CRC     0-1 poly, 2 {invert, ones}, 3 clear, 4 en, 5 send, 6 din
-//   100 + 8g   GLUE g  0-1 lut, 2-5 inputs 0-3
+//   100 + 8g   GLUE g  0-1 lut, 2-5 inputs 0-3                        [24-31]
 //   200 + 80f  FSM f   4r+0..2 row r, 40-47 inputs 0-7 (f = 0, 1: 16 rows)
-//   250 + 80f  FSM f+2 4r+0..2 row r, 20-27 inputs 0-7 (8 rows)
+//   250 + 80f  FSM f+2 4r+0..2 row r, 20-27 inputs 0-7 (8 rows)       [4: 300]
 //
 // TX FIFO s is popped by SHR s's load; the bytes use fixed wires.
 // With link set, TX FIFO s takes its bytes from RX FIFO `from` instead of the host,
@@ -39,17 +48,17 @@ module fabric (
     input  wire [ 9:0] cfg_addr,
     input  wire [ 7:0] cfg_data,
 
-    input  wire [ 3:0] go,        // one-cycle pulses, usable as signals
+    input  wire [ 4:0] go,        // one-cycle pulses, usable as signals
     input  wire [ 7:0] tx_data,
-    input  wire [ 3:0] tx_push,
-    input  wire [ 3:0] tx_clear,
-    output wire [ 3:0] tx_empty,
-    output wire [ 3:0] tx_full,
-    output wire [31:0] rx_data,   // oldest byte of each RX FIFO
-    input  wire [ 3:0] rx_pop,
-    input  wire [ 3:0] rx_clear,
-    output wire [ 3:0] rx_empty,
-    output wire [ 3:0] rx_full,
+    input  wire [ 4:0] tx_push,
+    input  wire [ 4:0] tx_clear,
+    output wire [ 4:0] tx_empty,
+    output wire [ 4:0] tx_full,
+    output wire [39:0] rx_data,   // oldest byte of each RX FIFO
+    input  wire [ 4:0] rx_pop,
+    input  wire [ 4:0] rx_clear,
+    output wire [ 4:0] rx_empty,
+    output wire [ 4:0] rx_full,
 
     input  wire [ 7:0] pad_in,    // PIN
     output wire [ 7:0] pad_out,
@@ -64,7 +73,7 @@ module fabric (
   // loop, because only odd CNTs are offered a tick on en (synth/area.sh checks).
   /* verilator lint_off UNOPTFLAT */
 
-  localparam int BYTES = 'h300;
+  localparam int BYTES = 'h328;
   reg [8*BYTES-1:0] cfg;
   always_ff @(posedge clk) begin
     if (!rst_n)      cfg <= '0;
@@ -76,14 +85,23 @@ module fabric (
     end
   end
 
-  // level, rise and fall, per half: 4 PINs, then 2 INs
-  wire [11:0] tick, level, rise, fall;
-  wire [ 7:0] fsm_out, small_out;  // FSM 0-1, FSM 2-3
-  wire [ 3:0] dout;
-  wire [23:0] y;
+  // Everything is numbered as if there were three equal blocks; what the third one lacks is 0.
+  // level, rise and fall, per block: 4 PINs, then 2 INs
+  wire [17:0] tick, level, rise, fall;
+  wire [11:0] fsm_out, small_out;  // FSM 0-1, FSM 2-4
+  wire [ 5:0] dout;
+  wire [35:0] y;
   wire crc_out, crc_zero;
+  reg  [11:0] crossed;
+  assign tick[17:16] = '0;
+  assign {level[17], level[15:14]} = '0;
+  assign {rise[17], rise[15:14]} = '0;
+  assign {fall[17], fall[15:14]} = '0;
+  assign fsm_out[11:8] = '0;
+  assign dout[5] = 1'b0;
+  assign y[35:32] = '0;
 
-  // ---- signals within one half, by select number ----
+  // ---- signals within one block, by select number ----
   localparam logic [63:0] ONE   = 64'h1 << 1;
   localparam logic [63:0] GLUE  = 64'hFFF << 2;
   localparam logic [63:0] TICK  = 64'h3F << 14;
@@ -98,16 +116,22 @@ module fabric (
   localparam logic [63:0] CRC   = 64'h1 << 50;
   localparam logic [63:0] ZERO  = 64'h1 << 51;
 
-  wire [63:0] half[2];
+  wire [63:0] half[3];
   // ---- what a GLUE can hear, by GLUE numbering ----
-  wire [65:0] heard[2];
-  for (genvar h = 0; h < 2; h++) begin : g_half
-    assign half[h] = {8'b0, small_out[4*h+:4], crc_zero, crc_out, rx_full[2*h+:2], tx_empty[2*h+:2],
+  wire [63:0] heard[3];
+  wire [5:0] others[3];  // CROSS wires
+  assign others[0] = {crossed[9:8], crossed[7:4]};
+  assign others[1] = {crossed[11:10], crossed[3:0]};
+  assign others[2] = {2'b0, crossed[5:4], crossed[1:0]};
+  wire [5:0] go_all = {1'b0, go}, empty_all = {1'b0, tx_empty}, full_all = {1'b0, rx_full};
+  for (genvar h = 0; h < 3; h++) begin : g_half
+    wire [1:0] sum = h < 2 ? {crc_zero, crc_out} : 2'b0;
+    assign half[h] = {8'b0, small_out[4*h+:4], sum, full_all[2*h+:2], empty_all[2*h+:2],
                       dout[2*h+:2], fsm_out[4*h+:4],
-                      level[6*h+:6], fall[6*h+:6], rise[6*h+:6], go[2*h+:2], tick[6*h+:6],
+                      level[6*h+:6], fall[6*h+:6], rise[6*h+:6], go_all[2*h+:2], tick[6*h+:6],
                       y[12*h+:12], 1'b1, 1'b0};
-    assign heard[h] = {small_out[4*h+:4], crc_zero, crc_out, y[12*(1-h)+:12], go[2*h+:2],
-                       rx_full[2*h+:2], tx_empty[2*h+:2], fall[6*h+:6], rise[6*h+:6], level[6*h+:6],
+    assign heard[h] = {4'b0, others[h][5:4], small_out[4*h+:4], sum, others[h][3:0], go_all[2*h+:2],
+                       full_all[2*h+:2], empty_all[2*h+:2], fall[6*h+:6], rise[6*h+:6], level[6*h+:6],
                        fsm_out[4*h+:4], y[12*h+:12], dout[2*h+:2], tick[6*h+:6]};
   end
 
@@ -115,21 +139,31 @@ module fabric (
     pick = offered[sel];
   endfunction
 
-  // Signal i reaches the pair of GLUE inputs numbered i % 6:
-  // 0:(0,1) 1:(2,3) 2:(0,2) 3:(1,3) 4:(0,3) 5:(1,2). So input k is offered
-  // three signals out of every six; this gives the r-th of them.
+  // GLUE input k is offered signal i if bit 60*k+i of REACH is set. Every signal reaches one
+  // input, 20 of them two. Signals that meet in one GLUE need different inputs; the table was
+  // found by a search over all protocols. host/chipmunk.py has the same one.
+  localparam logic [4*60-1:0] REACH = {  // input 3 first
+    60'h3580c626ba008c8,
+    60'h8423245405c740a,
+    60'h635011034210625,
+    60'h0aac58885029332};
+
+  // The r-th signal that GLUE input k is offered, or 63 if there are not that many.
   function automatic int offer(input int k, input int r);
-    case (4 * r + k)
-      0: offer = 0;  1: offer = 0;  2: offer = 1;  3: offer = 1;
-      4: offer = 2;  5: offer = 3;  6: offer = 2;  7: offer = 3;
-      8: offer = 4;  9: offer = 5;  10: offer = 5; default: offer = 4;
-    endcase
+    int left;
+    left = r;
+    offer = 63;
+    for (int i = 0; i < 60; i++)
+      if (REACH[60*k+i]) begin
+        if (left == 0) offer = i;
+        left = left - 1;
+      end
   endfunction
 
   // ---- units ----
-  for (genvar c = 0; c < 12; c++) begin : g_cnt
+  for (genvar c = 0; c < 16; c++) begin : g_cnt
     localparam logic [63:0] PARTNER = 64'h1 << (14 + ((c ^ 1) % 6));
-    wire [47:0] r = cfg[8*(8*c)+:48];
+    wire [47:0] r = cfg[8*((c < 12 ? 0 : 'h60)+8*c)+:48];
     wire start = pick(half[c/6] & (GLUE | GO | RISE | FALL | PARTNER), r[37:32]);
     wire en = pick(half[c/6] & (ONE | GLUE | RISE | FALL | FSM | (c % 2 == 1 ? PARTNER : '0)), r[45:40]);
     cnt u (.clk, .rst_n, .period(r[15:0]), .start_value(r[31:16]), .start, .en, .tick(tick[c]));
@@ -137,59 +171,95 @@ module fabric (
 
   // move[s][r]: a byte goes from RX FIFO r into TX FIFO s on this clock
   wire [3:0] move[4];
-  wire [3:0] taken = move[0] | move[1] | move[2] | move[3];
+  wire [4:0] taken = {1'b0, move[0] | move[1] | move[2] | move[3]};
 
-  for (genvar s = 0; s < 4; s++) begin : g_shr
+  for (genvar s = 0; s < 5; s++) begin : g_shr
     localparam logic [63:0] OTHER = 64'h1 << (44 + ((s ^ 1) % 2));
-    wire [39:0] r = cfg[8*('h60+8*s)+:40];
+    wire [39:0] r = cfg[8*((s < 4 ? 'h60 : 'hC0)+8*s)+:40];
     wire load = pick(half[s/2] & (GLUE | GO | TICK | FALL), r[13:8]);
     wire shift = pick(half[s/2] & (GLUE | TICK | RISE | FALL), r[21:16]);
     wire din = pick(half[s/2] & (ONE | GLUE | LEVEL | OTHER), r[29:24]);
     wire push = pick(half[s/2] & (GLUE | TICK), r[37:32]);
-    wire link = r[2];
-    wire [1:0] from = r[5:4];
-    assign move[s] = {3'b0, link && !rx_empty[from] && !tx_full[s]} << from;
+    wire push_tx;
+    wire [7:0] tx_in;
+    if (s < 4) begin : g_link
+      wire link = r[2];
+      wire [2:0] from = {1'b0, r[5:4]};
+      assign move[s] = {3'b0, link && !rx_empty[from] && !tx_full[s]} << from;
+      assign push_tx = link ? |move[s] : tx_push[s];
+      assign tx_in = link ? rx_data[8*from+:8] : tx_data;
+    end else begin : g_no_link
+      assign push_tx = tx_push[s];
+      assign tx_in = tx_data;
+    end
     wire [7:0] tx_byte, rx_byte;
     shr u (.clk, .rst_n, .lsb_first(r[0]), .start_bit(r[1]), .load, .shift, .din,
            .data_in(tx_byte), .dout(dout[s]), .data_out(rx_byte));
-    fifo tx (.clk, .rst_n, .clear(tx_clear[s]), .push(link ? |move[s] : tx_push[s]),
-             .data_in(link ? rx_data[8*from+:8] : tx_data), .pop(load), .data_out(tx_byte),
+    fifo tx (.clk, .rst_n, .clear(tx_clear[s]), .push(push_tx),
+             .data_in(tx_in), .pop(load), .data_out(tx_byte),
              .empty(tx_empty[s]), .full(tx_full[s]));
     fifo rx (.clk, .rst_n, .clear(rx_clear[s]), .push, .data_in(rx_byte), .pop(rx_pop[s] | taken[s]),
              .data_out(rx_data[8*s+:8]), .empty(rx_empty[s]), .full(rx_full[s]));
   end
 
-  for (genvar p = 0; p < 8; p++) begin : g_pin
+  wire [9:0] pin_out, pin_oe;
+  for (genvar p = 0; p < 10; p++) begin : g_pin
     localparam int I = 6 * (p / 4) + p % 4;
-    wire [23:0] r = cfg[8*('h80+4*p)+:24];
+    localparam int PAD = p < 8 ? p : 4 * (p - 8) + 3;
+    wire [23:0] r = cfg[8*((p < 8 ? 'h80 : 'hC8)+4*p)+:24];
     wire out = pick(half[p/4] & (ONE | DOUT | GLUE | FSM | CRC), r[13:8]);
     wire oe = pick(half[p/4] & (ONE | GLUE | FSM), r[21:16]);
     pin u (.clk, .rst_n, .open_drain(r[0]), .out, .oe, .level(level[I]), .rise(rise[I]), .fall(fall[I]),
-           .pad_in(pad_in[p]), .pad_out(pad_out[p]), .pad_oe(pad_oe[p]));
+           .pad_in(pad_in[PAD]), .pad_out(pin_out[p]), .pad_oe(pin_oe[p]));
   end
+  wire [1:0] take = {cfg[8*'hEC+1], cfg[8*'hE8+1]};
+  assign pad_out = {take[1] ? pin_out[9] : pin_out[7], pin_out[6:4], take[0] ? pin_out[8] : pin_out[3], pin_out[2:0]};
+  assign pad_oe = {take[1] ? pin_oe[9] : pin_oe[7], pin_oe[6:4], take[0] ? pin_oe[8] : pin_oe[3], pin_oe[2:0]};
 
-  for (genvar o = 0; o < 6; o++) begin : g_out
+  wire [6:0] out_next;
+  for (genvar o = 0; o < 7; o++) begin : g_out
     wire out = pick(half[o/3] & (ONE | DOUT | GLUE | FSM | CRC), cfg[8*('hA0+o)+:6]);
-    always_ff @(posedge clk) only_out[o] <= rst_n && out;
+    assign out_next[o] = out;
+  end
+  for (genvar o = 0; o < 6; o++) begin : g_pad
+    always_ff @(posedge clk)
+      only_out[o] <= rst_n && out_next[o == 2 && cfg[8*'hA6+7] ? 6 : o];
   end
 
-  for (genvar i = 0; i < 4; i++) begin : g_in
+  for (genvar i = 0; i < 5; i++) begin : g_in
     localparam int I = 6 * (i / 2) + 4 + i % 2;
     wire no_out, no_oe;
     pin u (.clk, .rst_n, .open_drain(1'b0), .out(1'b0), .oe(1'b0), .level(level[I]), .rise(rise[I]), .fall(fall[I]),
-           .pad_in(only_in[i]), .pad_out(no_out), .pad_oe(no_oe));
+           .pad_in(only_in[i < 4 ? i : 3]), .pad_out(no_out), .pad_oe(no_oe));
   end
 
-  for (genvar g = 0; g < 24; g++) begin : g_glue
+  for (genvar x = 0; x < 12; x++) begin : g_cross
+    wire in = pick(half[x/4] & GLUE, cfg[8*((x < 8 ? 'hA8 : 'hF0)+x)+:6]);
+    always_ff @(posedge clk) crossed[x] <= rst_n && in;
+  end
+
+  function automatic logic [63:0] fsm_list(input int k);
+    logic [7:0] b;
+    b = (8'd1 << k) | (8'd1 << ((k + 7) % 8)) | (8'd1 << ((k + 5) % 8));
+    fsm_list = {8{b}} & (GLUE | TICK | GO | RISE | FALL | LEVEL | EMPTY | FULL | ZERO);
+  endfunction
+
+  // offered[h][k]: the signals that input k of a GLUE in block h chooses from
+  wire [31:0] offered[3][4];
+  for (genvar h = 0; h < 3; h++) begin : g_offer
+    for (genvar k = 0; k < 4; k++) begin : g_in
+      for (genvar j = 0; j < 32; j++) begin : g_sig
+        assign offered[h][k][j] = heard[h][offer(k, j)];
+      end
+    end
+  end
+
+  for (genvar g = 0; g < 32; g++) begin : g_glue
     wire [47:0] r = cfg[8*('h100+8*g)+:48];
     wire [3:0] in;
     for (genvar k = 0; k < 4; k++) begin : g_sel
-      wire [63:0] offered;
-      assign offered[63:33] = '0;
-      for (genvar j = 0; j < 33; j++) begin : g_sig
-        assign offered[j] = heard[g/12][6*(j/3)+offer(k, j%3)];
-      end
-      assign in[k] = pick(offered, r[16+8*k+:6]);
+      wire [31:0] list = offered[g/12][k];
+      assign in[k] = list[r[16+8*k+:5]];
     end
     glue u (.clk, .rst_n, .lut(r[15:0]), .in, .y(y[g]));
   end
@@ -202,21 +272,21 @@ module fabric (
       assign rows[18*r+:18] = cfg[8*(BASE+4*r)+:18];
     end
     for (genvar k = 0; k < 8; k++) begin : g_sel
-      assign in[k] = pick(half[f] & (GLUE | TICK | GO | RISE | FALL | LEVEL | EMPTY | FULL | ZERO),
+      assign in[k] = pick(half[f] & fsm_list(k),
                           cfg[8*(BASE+'h40+k)+:6]);
     end
     fsm u (.clk, .rst_n, .rows, .in, .out(fsm_out[4*f+:4]));
   end
 
-  for (genvar f = 0; f < 2; f++) begin : g_small
-    localparam int BASE = 'h250 + 'h80 * f;
+  for (genvar f = 0; f < 3; f++) begin : g_small
+    localparam int BASE = f < 2 ? 'h250 + 'h80 * f : 'h300;
     wire [8*18-1:0] rows;
     wire [7:0] in;
     for (genvar r = 0; r < 8; r++) begin : g_row
       assign rows[18*r+:18] = cfg[8*(BASE+4*r)+:18];
     end
     for (genvar k = 0; k < 8; k++) begin : g_sel
-      assign in[k] = pick(half[f] & (GLUE | TICK | GO | RISE | FALL | LEVEL | EMPTY | FULL | ZERO),
+      assign in[k] = pick(half[f] & fsm_list(k),
                           cfg[8*(BASE+'h20+k)+:6]);
     end
     fsm #(.ROWS(8)) u (.clk, .rst_n, .rows, .in, .out(small_out[4*f+:4]));

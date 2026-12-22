@@ -8,10 +8,10 @@ and a crossbar that connects them:
 | PIN | 8 | drives or listens to a pin, finds edges, open drain |
 | OUT | 6 | drives a pin |
 | IN | 4 | listens to a pin, finds edges |
-| CNT | 12 | counts clocks or events and ticks |
-| SHR | 4 | 8-bit shift register with a TX and an RX FIFO |
-| GLUE | 24 | any function of 4 signals, with a flip-flop |
-| FSM | 4 | steps through a table of up to 16 states (two of them) or 8 (the other two) |
+| CNT | 16 | counts clocks or events and ticks |
+| SHR | 5 | 8-bit shift register with a TX and an RX FIFO |
+| GLUE | 32 | any function of 4 signals, with a flip-flop |
+| FSM | 5 | steps through a table of up to 16 states (two of them) or 8 (the other three) |
 | CRC | 1 | checksum of 1 to 16 bits, worked out as the bits go by |
 
 The host writes the settings and connections over SPI after power-up. A UART
@@ -39,7 +39,8 @@ is the command:
 | `0x2L` | read RX FIFO L | clock out bytes |
 | `0x3M` | go, one bit per lane | |
 | `0x4M` `0x5M` | clear TX / RX FIFOs | |
-| `0x60` | status | read {tx_full, tx_empty}, {rx_full, rx_empty} |
+| `0xB1` `0xC1` `0xD1` | go, clear TX and clear RX for lane 4 | |
+| `0x60` | status | read {tx_full, tx_empty}, {rx_full, rx_empty} of lanes 0-3, then all four flags of lane 4 |
 
 While sending any command the host reads {tx_full, RX byte waiting}.
 

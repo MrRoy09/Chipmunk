@@ -1,6 +1,6 @@
 """Every protocol by itself, for place.py: name -> Config.
 
-    python3 test/protocols.py     how many sets of 2, 3 and 4 different protocols fit
+    python3 test/protocols.py     how many sets of up to 5 different protocols fit
 """
 import itertools
 import multiprocessing
@@ -46,7 +46,7 @@ def fits(names):
 
 if __name__ == "__main__":
     with multiprocessing.Pool(8) as pool:
-        for size in (1, 2, 3, 4):
+        for size in (1, 2, 3, 4, 5):
             sets = list(itertools.combinations(PROTOCOLS, size))
             good = sum(pool.imap_unordered(fits, sets, 8))
             print(f"{size} at once: {good} of {len(sets)} sets fit ({100 * good / len(sets):.0f}%)")

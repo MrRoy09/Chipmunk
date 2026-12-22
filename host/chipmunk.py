@@ -7,13 +7,17 @@
     c.writes()  -> [(address, byte), ...], in a safe order: pins switched on last
     set_registers(c.writes())  -> SPI messages for the host port
 
-Signals: 0 1 cnt<0-11> (tick) shr<0-3> (dout) glue<0-23> fsm<0-3>.<0-3>
-pin<0-7>.level/.rise/.fall in<0-3>.level/.rise/.fall txempty<0-3> rxfull<0-3> go<0-3>
-crc crczero
+Signals: 0 1 cnt<0-15> (tick) shr<0-4> (dout) glue<0-31> fsm<0-4>.<0-3>
+pin<0-9>.level/.rise/.fall in<0-4>.level/.rise/.fall txempty<0-4> rxfull<0-4> go<0-4>
+cross<0-11> crc crczero
 
-The chip has two identical halves. Half 0 has CNT 0-5, SHR 0-1, GLUE 0-11, FSM 0 and 2, PIN 0-3,
-OUT 0-2, IN 0-1, go 0-1 and the inputs of the CRC; half 1 has the rest. A GLUE hears its
-own half, the GLUEs of the other half, and the CRC; every other input only its own half.
+The chip has two identical halves and a smaller third block. Half 0 has CNT 0-5, SHR 0-1, GLUE 0-11, FSM 0 and 2, PIN 0-3,
+OUT 0-2, IN 0-1, go 0-1 and the inputs of the CRC; half 1 has as many again. Block 2 has
+CNT 12-15, SHR 4, GLUE 24-31, FSM 4, PIN 8-9, OUT 6, IN 4 and go 4. It borrows its pads:
+using PIN 8 takes the pad of PIN 3, PIN 9 that of PIN 7, OUT 6 that of OUT 2, and IN 4
+hears the pad of IN 3. A GLUE hears its own block, some CROSS wires, and in the halves the
+CRC; every other input only its own block. CROSS 0-3 go from half 0 to half 1 and 4-7 the
+other way; block 2 hears 0, 1, 4 and 5, and sends 8-9 to half 0 and 10-11 to half 1.
 The register map and select numbers mirror src/fabric.sv.
 """
 
@@ -24,12 +28,21 @@ import re
 # name -> (first select, how many per half)
 HALF = {"glue": (2, 12), "cnt": (14, 6), "go": (20, 2), "rise": (22, 6), "fall": (28, 6),
         "level": (34, 6), "fsm": (40, 4), "shr": (44, 2), "txempty": (46, 2), "rxfull": (48, 2),
-        "crc": (50, 1), "crczero": (51, 1), "small": (52, 4)}  # small: FSM 2 and 3, 8 rows
-# The order in which a GLUE numbers its own half; then come the other half's GLUEs,
-# the CRC and the small FSM of its own half.
+        "crc": (50, 1), "crczero": (51, 1), "small": (52, 4), "cross": (None, 4)}  # small: FSM 2 and 3, 8 rows
+# How many there are: the third block is numbered like a half but lacks some of each kind.
+COUNT = {"glue": 32, "cnt": 16, "go": 5, "fsm": 8, "shr": 5, "txempty": 5, "rxfull": 5,
+         "small": 12, "cross": 12, "crc": 1, "crczero": 1}
+CROSS = [(4, 5, 6, 7, 8, 9), (0, 1, 2, 3, 10, 11), (0, 1, 4, 5)]  # which ones each block hears
+PADS = {"pin8": "pin3", "pin9": "pin7", "out6": "out2", "in4": "in3"}  # what block 2 borrows
+# The order in which a GLUE numbers its own block; then come four CROSS wires to it,
+# the CRC, the small FSM of its own block and two more CROSS wires.
 HEARD = ["cnt", "shr", "glue", "fsm", "level", "rise", "fall", "txempty", "rxfull", "go"]
 SINGLE = {"crc", "crczero"}  # one of these on the chip, offered to both halves
-PAIRS = [(0, 1), (2, 3), (0, 2), (1, 3), (0, 3), (1, 2)]
+# Bit i of REACH[k]: GLUE input k is offered signal i.
+REACH = [0x0aac58885029332,
+         0x635011034210625,
+         0x8423245405c740a,
+         0x3580c626ba008c8]
 
 EDGES = {"rise", "fall"}
 OFFERS = {
@@ -42,6 +55,7 @@ OFFERS = {
     "pin.out": {"1", "shr", "glue", "fsm", "crc"},
     "pin.oe": {"1", "glue", "fsm"},
     "fsm.in": {"glue", "cnt", "go", "level", "txempty", "rxfull", "crczero"} | EDGES,
+    "cross": {"glue"},
     "crc.clear": {"glue", "go", "fsm"},
     "crc.en": {"glue", "cnt"} | EDGES,
     "crc.send": {"glue", "fsm"},
@@ -53,18 +67,19 @@ def parse(name):
     """'pin3.fall' -> ('fall', 3), 'fsm1.2' -> ('fsm', 6)"""
     if m := re.fullmatch(r"(pin|in)(\d+)\.(level|rise|fall)", name):
         kind, n = m[3], int(m[2])  # numbered per half: 4 PINs, then 2 INs
-        if n >= {"pin": 8, "in": 4}[m[1]]:
+        if n >= {"pin": 10, "in": 5}[m[1]]:
             raise ValueError(f"no such signal {name!r}")
         n = 6 * (n // 4) + n % 4 if m[1] == "pin" else 6 * (n // 2) + 4 + n % 2
-    elif m := re.fullmatch(r"fsm([0-3])\.([0-3])", name):
-        kind, n = "fsm" if m[1] < "2" else "small", 4 * (int(m[1]) % 2) + int(m[2])
-    elif m := re.fullmatch(r"(cnt|shr|glue|txempty|rxfull|go)(\d+)", name):
+    elif m := re.fullmatch(r"fsm([0-4])\.([0-3])", name):
+        f = int(m[1])
+        kind, n = ("fsm", 4 * f + int(m[2])) if f < 2 else ("small", 4 * (f - 2) + int(m[2]))
+    elif m := re.fullmatch(r"(cnt|shr|glue|txempty|rxfull|go|cross)(\d+)", name):
         kind, n = m[1], int(m[2])
     elif name in SINGLE:
         kind, n = name, 0
     else:
         raise ValueError(f"unknown signal {name!r}")
-    if n >= (1 if kind in SINGLE else 2 * HALF[kind][1]):
+    if n >= COUNT.get(kind, 18):
         raise ValueError(f"no such signal {name!r}")
     return kind, n
 
@@ -78,19 +93,52 @@ def glue_index(half, name):
         if k == kind and n // count == half:
             return first + n % count
         first += count
-    if kind == "glue":
-        return first + n % 12
-    if kind in SINGLE:
-        return first + 12 + (kind == "crczero")
+    if kind == "cross" and n in CROSS[half]:
+        i = CROSS[half].index(n)
+        return first + (i if i < 4 else i + 6)
+    if kind in SINGLE and half < 2:
+        return first + 4 + (kind == "crczero")
     if kind == "small" and n // 4 == half:
-        return first + 14 + n % 4
-    raise ValueError(f"{name} is in the other half, go through a GLUE there")
+        return first + 6 + n % 4
+    raise ValueError(f"{name} is not heard in block {half}, use a CROSS wire")
 
 
 def glue_select(k, i):
     """Select number that puts signal i (GLUE numbering) on GLUE input k."""
-    offered = [q for q in range(6) if k in PAIRS[q]]
-    return 3 * (i // 6) + offered.index(i % 6)
+    return bin(REACH[k] & (1 << i) - 1).count("1")
+
+
+def glue_places(half, names):
+    """Which GLUE input each signal goes to, or None if they compete for the same ones."""
+    sigs = [glue_index(half, n) for n in names]
+    for places in itertools.permutations(range(4), len(sigs)):
+        if all(REACH[k] >> i & 1 for k, i in zip(places, sigs)):
+            return places
+
+
+def fsm_places(half, names):
+    """Which FSM input each signal goes to, or None if they compete for the same ones.
+    Signal i (its select number) reaches inputs i, i+1 and i+3, modulo 8."""
+    def reach(name):
+        kind, n = parse(name)
+        i = HALF[kind][0] + n % HALF[kind][1]
+        return [(i + d) % 8 for d in (0, 1, 3)]
+    taken = {}  # input -> name
+
+    def seat(name, tried):
+        for k in reach(name):
+            if k not in tried:
+                tried.add(k)
+                if k not in taken or seat(taken[k], tried):
+                    taken[k] = name
+                    return True
+        return False
+    if all(seat(n, set()) for n in names):
+        return [next(k for k in taken if taken[k] == n) for n in names]
+
+
+def cnt_address(c):
+    return 8 * c if c < 12 else 0xC0 + 8 * (c - 12)
 
 
 def kept(method):
@@ -128,24 +176,25 @@ class Config:
             ok = n == unit ^ 1 and (port != "cnt.en" or unit % 2 == 1)
         if not ok:
             raise ValueError(f"{port} of unit {unit} does not offer {name}")
-        if kind not in SINGLE and n // count != unit // per_half:
-            raise ValueError(f"{port} of unit {unit}: {name} is in the other half, go through a GLUE")
+        if n // count != unit // per_half and not (kind in SINGLE and unit // per_half < 2):
+            raise ValueError(f"{port} of unit {unit}: {name} is in another block, use a CROSS wire and a GLUE")
         return first + n % count
 
     @kept
     def cnt(self, c, period, start_value=0, start="0", en="0"):
-        self._put(8 * c, period, 2)
-        self._put(8 * c + 2, start_value, 2)
-        self._put(8 * c + 4, self._local("cnt.start", c, 6, start))
-        self._put(8 * c + 5, self._local("cnt.en", c, 6, en))
+        a = cnt_address(c)
+        self._put(a, period, 2)
+        self._put(a + 2, start_value, 2)
+        self._put(a + 4, self._local("cnt.start", c, 6, start))
+        self._put(a + 5, self._local("cnt.en", c, 6, en))
 
     @kept
     def shr(self, s, lsb_first=0, start_bit=0, load="0", shift="0", din="0", push="0", link=None):
         """link=r feeds TX FIFO s from RX FIFO r instead of from the host."""
-        a = 0x60 + 8 * s
+        a = 0x60 + 8 * s if s < 4 else 0xE0
         if link is not None:
-            if link not in range(4):
-                raise ValueError(f"no RX FIFO {link}")
+            if link not in range(4) or s == 4:
+                raise ValueError(f"lane {s} cannot take bytes from RX FIFO {link}")
             for other in range(4):
                 b = self.regs.get(0x60 + 8 * other, 0)
                 if other != s and b & 4 and b >> 4 == link:
@@ -156,8 +205,8 @@ class Config:
 
     @kept
     def pin(self, p, out="0", oe="0", open_drain=0):
-        a = 0x80 + 4 * p
-        self._put(a, open_drain)
+        a = 0x80 + 4 * p if p < 8 else 0xE8 + 4 * (p - 8)
+        self._put(a, open_drain | (p >= 8) << 1)
         self._put(a + 1, self._local("pin.out", p, 4, out))
         self._put(a + 2, self._local("pin.oe", p, 4, oe))
 
@@ -165,16 +214,18 @@ class Config:
     def out(self, o, out):
         """A pin that only drives. It is low until this is set, so give a wire that must
         idle high before that, such as an SPI chip select, a PIN instead."""
-        self._put(0xA0 + o, self._local("pin.out", o, 3, out))
+        self._put(0xA0 + o, self._local("pin.out", o, 3, out) | (o == 6) << 7)
+
+    @kept
+    def cross(self, x, glue):
+        """Take a GLUE to the GLUEs of another block, one clock later."""
+        self._put((0xA8 if x < 8 else 0xF0) + x, self._local("cross", x, 4, glue))
 
     @kept
     def glue(self, g, fn, *names):
         """fn takes one 0/1 argument per name; its truth table becomes the LUT."""
-        sigs = [glue_index(g // 12, n) for n in names]
-        for places in itertools.permutations(range(4), len(sigs)):
-            if all(k in PAIRS[i % 6] for k, i in zip(places, sigs)):
-                break
-        else:
+        places = glue_places(g // 12, names)
+        if places is None:
             raise ValueError(f"glue{g}: {names} compete for the same inputs, use a second GLUE")
         lut = 0
         for v in range(16):
@@ -183,24 +234,30 @@ class Config:
         self._put(a, lut, 2)
         for k in range(4):
             self._put(a + 2 + k, 0)
-        for k, i in zip(places, sigs):
-            self._put(a + 2 + k, glue_select(k, i))
+        for k, n in zip(places, names):
+            self._put(a + 2 + k, glue_select(k, glue_index(g // 12, n)))
 
     @kept
     def fsm(self, f, inputs, rows):
         """rows: state -> (wait for, next, outputs) or (wait for, check, yes, no, outputs).
         Signals are named as in inputs; outputs is a 4-bit number, bit k = fsm<f>.<k>.
-        FSM 0 and 1 have 16 rows, FSM 2 and 3 have 8."""
-        base, most, sel = (0x200 + 0x80 * f, 16, 0x40) if f < 2 else (0x250 + 0x80 * (f - 2), 8, 0x20)
+        FSM 0 and 1 have 16 rows, the others 8."""
+        base, most, sel = (0x200 + 0x80 * f, 16, 0x40) if f < 2 else (0x250 + 0x80 * (f - 2) if f < 4 else 0x300, 8, 0x20)
         states = list(rows)
         if len(inputs) > 8 or len(states) > most:
             raise ValueError(f"FSM {f} has 8 inputs and {most} rows")
+        block = f if f < 2 else f - 2
+        numbers = [self._local("fsm.in", block, 1, name) for name in inputs]
+        places = fsm_places(block, inputs)
+        if places is None:
+            raise ValueError(f"fsm{f}: {inputs} compete for the same inputs, number some units differently")
         for k in range(8):
-            self._put(base + sel + k, self._local("fsm.in", f % 2, 1, inputs[k]) if k < len(inputs) else 0)
+            self._put(base + sel + k, numbers[places.index(k)] if k in places else 0)
+        at = dict(zip(inputs, places))
         for r, state in enumerate(states):
             row = rows[state]
             wait, check, yes, no, out = row if len(row) == 5 else (row[0], row[0], row[1], row[1], row[2])
-            word = (inputs.index(wait) << 15 | inputs.index(check) << 12
+            word = (at[wait] << 15 | at[check] << 12
                     | states.index(yes) << 8 | states.index(no) << 4 | out)
             self._put(base + 4 * r, word, 3)
 
@@ -224,12 +281,12 @@ class Config:
         given = {a: i for i, a in enumerate(self.regs)}
 
         def turn(a):
-            if a < 0x60:
+            if a < 0x60 or 0xC0 <= a < 0xE0:
                 return 2  # CNT
-            if 0x80 <= a < 0xA0 and a % 4 == 2 or 0xA0 <= a < 0xB0:
+            if (0x80 <= a < 0xA0 or 0xE8 <= a < 0xF0) and a % 4 == 2 or 0xA0 <= a < 0xA8:
                 return 3  # PIN enable, OUT
             return 0x100 <= a < 0x200 and a % 8 < 2  # GLUE LUT
-        return sorted(self.regs.items(), key=lambda w: (turn(w[0]), given[w[0]] if w[0] < 0x60 else w[0]))
+        return sorted(self.regs.items(), key=lambda w: (turn(w[0]), given[w[0]] if turn(w[0]) == 2 else w[0]))
 
 
 # ---- host port messages (src/host_port.sv): one list of bytes per CS-low period ----
@@ -254,18 +311,28 @@ def read(lane, count):
     return [0x20 | lane] + [0] * count
 
 
+def _lanes(command, lanes):
+    """One message reaches lanes 0-3 together, or lane 4."""
+    if 4 in lanes:
+        if set(lanes) != {4}:
+            raise ValueError("lane 4 needs a message of its own")
+        return [command | 0x81]
+    return [command | sum(1 << n for n in lanes)]
+
+
 def go(*lanes):
-    return [0x30 | sum(1 << n for n in lanes)]
+    return _lanes(0x30, lanes)
 
 
 def clear_tx(*lanes):
-    return [0x40 | sum(1 << n for n in lanes)]
+    return _lanes(0x40, lanes)
 
 
 def clear_rx(*lanes):
-    return [0x50 | sum(1 << n for n in lanes)]
+    return _lanes(0x50, lanes)
 
 
 def status():
-    """Reply bytes 1 and 2: {tx_full, tx_empty}, {rx_full, rx_empty}."""
+    """Reply bytes 1 and 2: {tx_full, tx_empty}, {rx_full, rx_empty} of lanes 0-3.
+    Byte 3, if asked for with one more 0: {tx_full, tx_empty, rx_full, rx_empty} of lane 4."""
     return [0x60, 0, 0]

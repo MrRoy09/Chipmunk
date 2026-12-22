@@ -24,7 +24,7 @@ sim: test/.venv
 
 # One target per testbench, so `make -j12 unit` runs them side by side.
 # The slow ones come first, so that a parallel run does not end waiting for one.
-UNIT_TESTS := can_listen nec can onewire place i2c_read crossbar i2c_units fabric cnt shr pin glue fifo fsm crc uart_units spi_units spi_burst ws2812 spi_target i2s link bridge dmx ps2
+UNIT_TESTS := can_listen nec can onewire place i2c_read crossbar i2c_units fabric cnt shr pin glue fifo fsm crc uart_units spi_units spi_burst ws2812 spi_target i2s link cross bridge dmx ps2
 
 unit: $(UNIT_TESTS:%=unit-%)
 

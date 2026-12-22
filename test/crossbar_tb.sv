@@ -4,65 +4,71 @@
 `timescale 1ns / 1ps
 
 module crossbar_tb;
-  localparam int N = 194, V = 106;  // inputs, signals
+  localparam int N = 263, V = 147;  // inputs, signals
   reg clk = 0, rst_n = 0, cfg_we = 0;
   reg [9:0] cfg_addr = 0;
   reg [7:0] cfg_data = 0;
   reg [V-1:0] v = 0;
   always #5 clk = ~clk;
 
-  fabric dut (.clk, .rst_n, .cfg_we, .cfg_addr, .cfg_data, .go(v[95:92]), .tx_data(8'h00), .tx_push(4'h0),
-              .tx_clear(4'h0), .tx_empty(), .tx_full(), .rx_data(), .rx_pop(4'h0), .rx_clear(4'h0),
+  fabric dut (.clk, .rst_n, .cfg_we, .cfg_addr, .cfg_data, .go(v[120:116]), .tx_data(8'h00), .tx_push(5'h0),
+              .tx_clear(5'h0), .tx_empty(), .tx_full(), .rx_data(), .rx_pop(5'h0), .rx_clear(5'h0),
               .rx_empty(), .rx_full(), .pad_in(8'h00), .pad_out(), .pad_oe(), .only_out(), .only_in(4'h0));
 
   wire [N-1:0] got;
-  for (genvar i = 0; i < 12; i++) begin : g12
-    assign got[i]    = dut.g_cnt[i].u.start;
-    assign got[12+i] = dut.g_cnt[i].u.en;
+  for (genvar i = 0; i < 16; i++) begin : gc
+    assign got[0+i] = dut.g_cnt[i].u.start;
+    assign got[16+i] = dut.g_cnt[i].u.en;
   end
-  for (genvar i = 0; i < 4; i++) begin : g4
-    assign got[24+i] = dut.g_shr[i].u.load;
-    assign got[28+i] = dut.g_shr[i].u.shift;
-    assign got[32+i] = dut.g_shr[i].u.din;
-    assign got[36+i] = dut.g_shr[i].rx.push;
+  for (genvar i = 0; i < 5; i++) begin : gs
+    assign got[32+i] = dut.g_shr[i].u.load;
+    assign got[37+i] = dut.g_shr[i].u.shift;
+    assign got[42+i] = dut.g_shr[i].u.din;
+    assign got[47+i] = dut.g_shr[i].rx.push;
   end
-  for (genvar i = 0; i < 8; i++) begin : g8
-    assign got[40+i] = dut.g_pin[i].u.out;
-    assign got[48+i] = dut.g_pin[i].u.oe;
+  for (genvar i = 0; i < 10; i++) begin : gp
+    assign got[52+i] = dut.g_pin[i].u.out;
+    assign got[62+i] = dut.g_pin[i].u.oe;
   end
-  for (genvar i = 0; i < 6; i++) begin : g6
-    assign got[56+i] = dut.g_out[i].out;
+  for (genvar i = 0; i < 7; i++) begin : go
+    assign got[72+i] = dut.g_out[i].out;
   end
-  assign got[69:62] = dut.g_fsm[0].u.in;
-  assign got[77:70] = dut.g_fsm[1].u.in;
-  assign got[85:78] = dut.g_small[0].u.in;
-  assign got[93:86] = dut.g_small[1].u.in;
-  for (genvar i = 0; i < 24; i++) begin : g24
-    assign got[94+4*i+:4] = dut.g_glue[i].u.in;
+  assign got[86:79] = dut.g_fsm[0].u.in;
+  assign got[94:87] = dut.g_fsm[1].u.in;
+  assign got[102:95] = dut.g_small[0].u.in;
+  assign got[110:103] = dut.g_small[1].u.in;
+  assign got[118:111] = dut.g_small[2].u.in;
+  for (genvar i = 0; i < 32; i++) begin : gg
+    assign got[119+4*i+:4] = dut.g_glue[i].u.in;
   end
-  assign got[193:190] = {dut.u_crc.din, dut.u_crc.send, dut.u_crc.en, dut.u_crc.clear};
+  assign got[250:247] = {dut.u_crc.din, dut.u_crc.send, dut.u_crc.en, dut.u_crc.clear};
+  for (genvar i = 0; i < 12; i++) begin : gx
+    assign got[251+i] = dut.g_cross[i].in;
+  end
 
   task drive(input [V-1:0] value);
     begin
       v = value;
-      force dut.tick = v[11:0];
-      force dut.dout = v[15:12];
-      force dut.y = v[39:16];
-      force dut.fsm_out = v[47:40];
-      force dut.level = v[59:48];
-      force dut.rise = v[71:60];
-      force dut.fall = v[83:72];
-      force dut.tx_empty = v[87:84];
-      force dut.rx_full = v[91:88];
-      force dut.crc_out = v[96];
-      force dut.crc_zero = v[97];
-      force dut.small_out = v[105:98];
+      force dut.tick = {2'b0, v[15:0]};
+      force dut.dout = {1'b0, v[20:16]};
+      force dut.y = {4'b0, v[52:21]};
+      force dut.fsm_out = {4'b0, v[60:53]};
+      force dut.level = {1'b0, v[75], 2'b0, v[74:61]};
+      force dut.rise = {1'b0, v[90], 2'b0, v[89:76]};
+      force dut.fall = {1'b0, v[105], 2'b0, v[104:91]};
+      force dut.tx_empty = v[110:106];
+      force dut.rx_full = v[115:111];
+      force dut.crc_out = v[121];
+      force dut.crc_zero = v[122];
+      force dut.small_out = v[134:123];
+      force dut.crossed = v[146:135];
       #1;
     end
   endtask
 
   reg [1023:0] path;
-  reg [7:0] n, sel, want;
+  reg [8:0] n;
+  reg [7:0] sel, want;
   reg [9:0] addr;
   integer fd, cases = 0, wired = 0;
   initial begin

@@ -11,9 +11,9 @@ module place_tb;
   reg cfg_we = 0;
   reg [9:0] cfg_addr = 0;
   reg [7:0] cfg_data = 0;
-  wire [3:0] tx_empty, rx_empty;
-  fabric dut (.clk, .rst_n, .cfg_we, .cfg_addr, .cfg_data, .go(4'h0), .tx_data(8'h00), .tx_push(4'h0),
-              .tx_clear(4'h0), .tx_empty, .tx_full(), .rx_data(), .rx_pop(4'h0), .rx_clear(4'h0),
+  wire [4:0] tx_empty, rx_empty;
+  fabric dut (.clk, .rst_n, .cfg_we, .cfg_addr, .cfg_data, .go(5'h0), .tx_data(8'h00), .tx_push(5'h0),
+              .tx_clear(5'h0), .tx_empty, .tx_full(), .rx_data(), .rx_pop(5'h0), .rx_clear(5'h0),
               .rx_empty, .rx_full(), .pad_in(8'hFF), .pad_out(), .pad_oe(), .only_out(), .only_in(4'hF));
 
   reg [17:0] word;
@@ -28,7 +28,7 @@ module place_tb;
     while ($fscanf(fd, "%h\n", word) == 1) begin
       if (word == 18'h3FFFF) begin
         repeat (3000) @(negedge clk);
-        if (tx_empty !== 4'hF || rx_empty !== 4'hF)
+        if (tx_empty !== 5'h1F || rx_empty !== 5'h1F)
           $fatal(1, "set %0d: setting up left junk, rx_empty %b", sets, rx_empty);
         sets = sets + 1;
         rst_n = 0;
@@ -41,7 +41,7 @@ module place_tb;
       end
     end
     if (sets != 40) $fatal(1, "only %0d sets", sets);
-    $display("place: PASS (%0d sets of 3 or 4 protocols, quiet while being set up)", sets);
+    $display("place: PASS (%0d sets of 3 to 5 protocols, quiet while being set up)", sets);
     $finish;
   end
 endmodule

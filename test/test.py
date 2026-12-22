@@ -65,7 +65,7 @@ class Host:
     async def configure(self, config):
         for m in cm.set_registers(config.writes()):
             await self.message(m)
-        assert await self.message(cm.status()) == [0x00, 0x0F, 0x0F], "setting up left junk in a FIFO"
+        assert await self.message([*cm.status(), 0]) == [0x00, 0x0F, 0x0F, 0x05], "setting up left junk in a FIFO"
 
     async def read(self, lane, count):
         return (await self.message(cm.read(lane, count)))[1:]
@@ -691,7 +691,8 @@ class Four:
 
     def wires(self, name, *pins):
         """The testbench wires that carry these pins of the protocol's own settings file."""
-        return [re.sub("^pin", "p", self.where[name][f"pin{p}" if isinstance(p, int) else p]) for p in pins]
+        units = [self.where[name][f"pin{p}" if isinstance(p, int) else p] for p in pins]
+        return [re.sub("^pin", "p", cm.PADS.get(u, u)) for u in units]
 
     def lane(self, name):
         return next(int(new[3:]) for old, new in self.where[name].items() if old.startswith("shr"))
@@ -705,7 +706,10 @@ class Four:
         await self.host.message(cm.push(self.lane(name), data))
 
     async def go(self, *names):
-        await self.host.message(cm.go(*map(self.lane, names)))
+        lanes = {self.lane(n) for n in names}
+        for some in (lanes - {4}, lanes & {4}):  # lane 4 has its own command
+            if some:
+                await self.host.message(cm.go(*some))
 
     async def read(self, name, count):
         return await self.host.read(self.lane(name), count)
@@ -715,7 +719,7 @@ class Four:
             await with_timeout(p, 8, "ms")
 
     async def nothing_left(self):
-        assert await self.host.message(cm.status()) == [0x00, 0x0F, 0x0F], "bytes left behind"
+        assert await self.host.message([*cm.status(), 0]) == [0x00, 0x0F, 0x0F, 0x05], "bytes left behind"
 
 
 @cocotb.test(timeout_time=12, timeout_unit="ms")
@@ -791,7 +795,7 @@ async def test_four_dmx_nec_spi_target_uart_receive(dut):
     four = Four(dut, "dmx", "nec", "spi_target", "uart_receive")
     T = 300
     for old, period in ((0, T - 1), (3, 10)):  # T and the light's own frequency
-        a = 8 * int(four.where["nec"][f"cnt{old}"][3:])
+        a = cm.cnt_address(int(four.where["nec"][f"cnt{old}"][3:]))
         four.chip.regs[a], four.chip.regs[a + 1] = period & 0xFF, period >> 8
     sck, cs = four.wires("spi_target", 0, 3)
     await four.start()
@@ -826,7 +830,7 @@ async def test_four_with_an_fsm_each(dut):
     four = Four(dut, "ws2812", "dmx", "nec", "i2c")
     T = 300
     for old, period in ((0, T - 1), (3, 10)):
-        a = 8 * int(four.where["nec"][f"cnt{old}"][3:])
+        a = cm.cnt_address(int(four.where["nec"][f"cnt{old}"][3:]))
         four.chip.regs[a], four.chip.regs[a + 1] = period & 0xFF, period >> 8
     await four.start()
     for _ in range(2):
@@ -850,3 +854,74 @@ async def test_four_with_an_fsm_each(dut):
         assert strip == colours and lit == [0] + levels and seen == remote and i2c_heard == i2c_out
         assert await four.read("i2c", 4) == i2c_out
         await four.nothing_left()
+
+
+# ---- the third block ----
+
+@cocotb.test(timeout_time=12, timeout_unit="ms")
+async def test_five_with_spi_in_the_third_block(dut):
+    """I2C, PS/2, UART and WS2812 in the halves; SPI on lane 4 and four borrowed pads."""
+    rng = random.Random(13)
+    five = Four(dut, "i2c", "ps2", "uart_send", "ws2812", "spi")
+    assert five.lane("spi") == 4
+    await five.start()
+    await Timer(210, "us")  # for PS/2
+    for _ in range(2):
+        spi_out, spi_back, colours, keys, letters = (list(rng.randbytes(n)) for n in (8, 8, 6, 3, 1))
+        i2c_out = [0x48 << 1, *rng.randbytes(3)]
+        spi_heard, strip_heard, i2c_heard, uart_heard = [], [], [], []
+        partners = [cocotb.start_soon(t) for t in (
+            keyboard(dut, keys, five.wires("ps2", 4, 5)),
+            spi_sensor(dut, spi_back, spi_heard, five.wires("spi", 0, 1, 2, 3)),
+            led_strip(dut, 6, strip_heard, *five.wires("ws2812", 0)),
+            uart_listener(dut, uart_heard, *five.wires("uart_send", 6)),
+            i2c_sensor(dut, 0x48, i2c_heard, five.wires("i2c", 4, 5)))]
+        await Timer(100, "us")  # the keyboard is in the middle of a byte
+        for name, data in (("spi", spi_out), ("ws2812", colours), ("i2c", i2c_out), ("uart_send", letters)):
+            await five.push(name, data)
+        await five.go("spi", "ws2812", "i2c", "uart_send")
+        await five.finish(partners)
+        await Timer(5, "us")
+        assert spi_heard == spi_out and strip_heard == colours and i2c_heard == i2c_out and uart_heard == letters
+        assert await five.read("spi", 8) == spi_back
+        assert await five.read("i2c", 4) == i2c_out
+        got = await five.read("ps2", 6)
+        assert [ps2_config.check(*got[i:i + 2]) for i in range(0, 6, 2)] == keys
+        await five.nothing_left()
+
+
+@cocotb.test(timeout_time=2, timeout_unit="ms")
+async def test_lane_4_commands(dut):
+    """Its flags, both clears, and that they leave lanes 0-3 alone and the other way round."""
+    await reset(dut)
+    host = Host(dut)
+
+    async def status():
+        return await host.message([*cm.status(), 0])
+
+    assert await status() == [0x00, 0x0F, 0x0F, 0x05]
+    await host.message(cm.push(4, range(8)))
+    await host.message(cm.push(0, [1]))
+    assert await status() == [0x00, 0x0E, 0x0F, 0x09]  # lane 4: TX full, RX empty
+    await host.message(cm.clear_tx(0, 1, 2, 3))
+    assert await status() == [0x00, 0x0F, 0x0F, 0x09]
+    await host.message(cm.push(0, [1]))
+    await host.message(cm.clear_tx(4))
+    assert await status() == [0x00, 0x0E, 0x0F, 0x05]
+    await host.message(cm.clear_tx(0))
+    # SHR 4 saves a byte (all ones after reset) on every tick of a counter.
+    c = cm.Config()
+    c.shr(4, push="cnt12")
+    c.cnt(12, period=9, en=1)
+    for m in cm.set_registers(c.writes()):
+        await host.message(m)
+    await Timer(3, "us")
+    assert await status() == [0x00, 0x0F, 0x0F, 0x06]  # lane 4: RX full
+    for m in cm.set_registers([(0xE4, 0)]):
+        await host.message(m)
+    assert await host.read(4, 2) == [0xFF, 0xFF]
+    assert await status() == [0x00, 0x0F, 0x0F, 0x04]
+    await host.message(cm.clear_rx(0, 1, 2, 3))
+    assert await status() == [0x00, 0x0F, 0x0F, 0x04]
+    await host.message(cm.clear_rx(4))
+    assert await status() == [0x00, 0x0F, 0x0F, 0x05]
