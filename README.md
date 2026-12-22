@@ -25,6 +25,10 @@ UART, an SPI controller, an I2C controller, or several at once. No instructions 
 | `test/bridge_config.py` | example: UART to SPI adapter, both ways, with no host after setup |
 | `test/can_config.py` | example: CAN data frames out, with bit stuffing and CRC |
 | `test/can_listen_config.py` | example: CAN listener; fits on the chip next to the sender |
+| `test/dmx_config.py` | example: DMX512 stage lighting out |
+| `test/ps2_config.py` | example: PS/2 keyboard in |
+| `test/nec_config.py` | example: NEC infrared remote control out |
+| `host/usage.py` | counts the units each protocol uses (the table below) |
 | `test/*_tb.sv` | unit tests (iverilog); `test/test.py` tests the chip through its pins (cocotb) |
 | `src/uart_tx.sv`, `formal/` | a fixed UART transmitter with a proof; the reference for `uart_units_tb`, not on the chip |
 
@@ -38,6 +42,27 @@ make area          # logic loop check, cells and area (docker: hdlc/yosys)
 ```
 
 Current size (`make area`): about 285,000 um^2 before place and route, 23% of the 8x4 tiles.
+
+What each protocol uses, out of the number on the chip (`python3 host/usage.py`):
+
+| Protocol | Pins (8) | CNT (8) | GLUE (16) | SHR (4) | FSM (2) | FSM states (32) | CRC (1) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| UART send | 1 | 1 | - | 1 | - | - | - |
+| UART receive | 1 | 2 | 2 | 1 | 1 | 2 | - |
+| SPI controller | 4 | 2 | 6 | 1 | - | - | - |
+| SPI target | 4 | 1 | 5 | 1 | - | - | - |
+| I2C controller, write and read | 2 | 3 | 7 | 1 | 1 | 9 | - |
+| I2S audio out | 3 | 3 | 5 | 1 | - | - | - |
+| WS2812 LED strip | 1 | 2 | 4 | 1 | 1 | 4 | - |
+| 1-Wire controller | 1 | 4 | 6 | 1 | 1 | 8 | - |
+| DMX512 lighting out | 1 | 2 | 2 | 1 | 1 | 5 | - |
+| PS/2 keyboard in | 2 | 3 | 2 | 1 | - | - | - |
+| NEC infrared out | 1 | 4 | 6 | 1 | 1 | 8 | - |
+| CAN frames out | 1 | 4 | 7 | 1 | 1 | 4 | 1 |
+| CAN listener | 1 | 3 | 6 | 1 | 1 | 4 | - |
+| UART to SPI bridge, both ways | 6 | 6 | 11 | 3 | 1 | 2 | - |
+
+All of these run in simulation; none has been tried on a real device yet.
 
 Not done yet: I2C repeated start and clock stretching; I2C target role; timing at 60 MHz after layout.
 

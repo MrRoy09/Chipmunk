@@ -1,0 +1,106 @@
+"""How many units each protocol needs, worked out from the settings themselves.
+
+    python3 host/usage.py            a markdown table for every test/*_config.py
+
+Units that are wired to each other are one protocol, so several protocols in one file
+come out as separate rows. Raises an error if a file has a group without a name here.
+"""
+
+import importlib
+import pathlib
+import sys
+
+ROOT = pathlib.Path(__file__).parent.parent
+sys.path[:0] = [str(ROOT / "host"), str(ROOT / "test")]
+import chipmunk  # noqa: E402
+
+# (file, pins) -> name
+NAMES = {
+    ("fabric", (6,)): "UART send",
+    ("fabric", (3,)): "UART receive",
+    ("fabric", (0, 1, 2, 7)): "SPI controller",
+    ("spi_target", (0, 1, 2, 3)): "SPI target",
+    ("fabric", (4, 5)): "I2C controller, write and read",
+    ("i2s", (0, 1, 2)): "I2S audio out",
+    ("ws2812", (0,)): "WS2812 LED strip",
+    ("onewire", (0,)): "1-Wire controller",
+    ("dmx", (0,)): "DMX512 lighting out",
+    ("ps2", (4, 5)): "PS/2 keyboard in",
+    ("nec", (0,)): "NEC infrared out",
+    ("can", (0,)): "CAN frames out",
+    ("can_listen", (4,)): "CAN listener",
+    ("bridge", (0, 1, 2, 3, 6, 7)): "UART to SPI bridge, both ways",
+}
+
+
+class Recorder(chipmunk.Config):
+    """A Config that remembers which units are connected."""
+
+    def __init__(self):
+        super().__init__()
+        self.unit, self.wires, self.states = None, [], {}
+
+    def _connect(self, name):
+        if str(name) in ("0", "1") or str(name).startswith("go"):
+            return
+        kind, n = chipmunk.parse(str(name))
+        kind = {"level": "pin", "rise": "pin", "fall": "pin", "txempty": "shr", "rxfull": "shr",
+                "crczero": "crc"}.get(kind, kind)
+        self.wires.append((self.unit, (kind, n // 4 if kind == "fsm" else n)))
+
+    def _local(self, port, unit, per_half, name):
+        self.unit = (port.split(".")[0], unit)
+        self._connect(name)
+        return super()._local(port, unit, per_half, name)
+
+    def glue(self, g, fn, *names):
+        self.unit = ("glue", g)
+        for name in names:
+            self._connect(name)
+        super().glue(g, fn, *names)
+
+    def shr(self, s, *args, link=None, **kwargs):
+        super().shr(s, *args, link=link, **kwargs)
+        if link is not None:
+            self.wires.append((("shr", s), ("shr", link)))
+
+    def fsm(self, f, inputs, rows):
+        self.states[f] = len(rows)
+        super().fsm(f, inputs, rows)
+
+    def groups(self):
+        """Sets of units connected to each other."""
+        group = {}
+        for a, b in self.wires:
+            merged = group.get(a, {a}) | group.get(b, {b})
+            for unit in merged:
+                group[unit] = merged
+        return list({id(g): g for g in group.values()}.values())
+
+
+def table():
+    chipmunk.Config = Recorder
+    rows = {}
+    for path in sorted((ROOT / "test").glob("*_config.py")):
+        name = path.stem.removesuffix("_config")
+        if name == "link":  # a test of the hardware, not a protocol
+            continue
+        c = importlib.import_module(path.stem).c
+        for g in c.groups():
+            pins = tuple(sorted(n for kind, n in g if kind == "pin"))
+            count = {k: sum(kind == k for kind, _ in g) for k in ("cnt", "glue", "shr", "fsm", "crc")}
+            count["states"] = sum(c.states[n] for kind, n in g if kind == "fsm")
+            rows[name, pins] = (len(pins), count)
+    if set(rows) != set(NAMES):
+        raise SystemExit(f"names and settings differ: {set(rows) ^ set(NAMES)}")
+    lines = ["| Protocol | Pins (8) | CNT (8) | GLUE (16) | SHR (4) | FSM (2) | FSM states (32) | CRC (1) |",
+             "| --- | --- | --- | --- | --- | --- | --- | --- |"]
+    for key, name in NAMES.items():
+        pins, n = rows[key]
+        cells = [pins, n["cnt"], n["glue"], n["shr"], n["fsm"], n["states"], n["crc"]]
+        lines.append(f"| {name} | " + " | ".join(str(x) if x else "-" for x in cells) + " |")
+    return "\n".join(lines)
+
+
+if __name__ == "__main__":
+    print(table())
