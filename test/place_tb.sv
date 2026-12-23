@@ -9,14 +9,14 @@ module place_tb;
   always #5 clk = ~clk;
 
   reg cfg_we = 0;
-  reg [9:0] cfg_addr = 0;
+  reg [10:0] cfg_addr = 0;
   reg [7:0] cfg_data = 0;
   wire [4:0] tx_empty, rx_empty;
   fabric dut (.clk, .rst_n, .cfg_we, .cfg_addr, .cfg_data, .go(5'h0), .tx_data(8'h00), .tx_push(5'h0),
               .tx_clear(5'h0), .tx_empty, .tx_full(), .rx_data(), .rx_pop(5'h0), .rx_clear(5'h0),
               .rx_empty, .rx_full(), .pad_in(8'hFF), .pad_out(), .pad_oe(), .only_out(), .only_in(4'hF));
 
-  reg [17:0] word;
+  reg [18:0] word;
   reg [1023:0] path;
   integer fd, sets = 0;
   initial begin
@@ -26,7 +26,7 @@ module place_tb;
     repeat (4) @(negedge clk);
     rst_n = 1;
     while ($fscanf(fd, "%h\n", word) == 1) begin
-      if (word == 18'h3FFFF) begin
+      if (word == 19'h3FFFF) begin
         repeat (3000) @(negedge clk);
         if (tx_empty !== 5'h1F || rx_empty !== 5'h1F)
           $fatal(1, "set %0d: setting up left junk, rx_empty %b", sets, rx_empty);

@@ -1,9 +1,9 @@
 // The units, the crossbar between them, and the registers the host writes.
 //
 // Two identical halves, each with 4 PIN, 3 OUT, 2 IN, 6 CNT, 2 SHR (each with a TX and an
-// RX FIFO, and a comparator on its 8 bits), 12 GLUE and 2 FSM (of 16 and 8 rows).
+// RX FIFO, and a comparator on its 8 bits), 12 GLUE and 2 FSM.
 // A smaller third block with 2 PIN, 1 OUT,
-// 1 IN, 4 CNT, 1 SHR, 8 GLUE and 1 FSM of 8 rows. One CRC that listens to half 0 and is
+// 1 IN, 4 CNT, 1 SHR, 8 GLUE and 1 FSM. One CRC that listens to half 0 and is
 // heard by both halves. OUT and IN are pins that only go one way; an IN is a PIN that never
 // drives. The third block has no pads of its own: PIN 8 and 9 can take over the pads of
 // PIN 3 and 7, OUT 6 that of OUT 2, and IN 4 hears the pad of IN 3.
@@ -18,6 +18,9 @@
 // blocks could not be routed.
 // A select the input does not offer reads as 0. All registers reset to 0, which
 // leaves every PIN let go and every OUT low.
+// Each FSM keeps its table of 64 rows in a memory block of the kit (src/fsm_ram.sv). The
+// blocks are not registers: they are not cleared at reset, and an FSM stands still, with
+// its outputs low, until the host has loaded its table and set its run bit.
 //
 // Register map (byte addresses), with the third block's units in brackets.
 // host/chipmunk.py writes this for you.
@@ -32,8 +35,11 @@
 //              8-9 third block to half 0, 10-11 third block to half 1
 //   0B0        CRC     0-1 poly, 2 {invert, ones}, 3 clear, 4 en, 5 send, 6 din
 //   100 + 8g   GLUE g  0-1 lut, 2-5 inputs 0-3                        [24-31]
-//   200 + 80f  FSM f   4r+0..2 row r, 40-47 inputs 0-7 (f = 0, 1: 16 rows)
-//   250 + 80f  FSM f+2 4r+0..2 row r, 20-27 inputs 0-7 (8 rows)       [4: 300]
+//   240 + 80f  FSM f   inputs 0-7 (f = 0, 1)
+//   270 + 80f  FSM f+2 inputs 0-7                                     [4: 320]
+//   328        FSM     run, bit f for FSM f
+//   400 + 80f  FSM f   2r row r, high byte first, for f = 0 to 4. The row is written into
+//                      the block when its low byte arrives, and only while run is 0.
 //
 // TX FIFO s is popped by SHR s's load; the bytes use fixed wires.
 // SHR s's match (see src/shr.sv) is offered to the FSMs and GLUEs of its block.
@@ -48,7 +54,7 @@ module fabric (
     input  wire        rst_n,  // synchronous, active low
 
     input  wire        cfg_we,
-    input  wire [ 9:0] cfg_addr,
+    input  wire [10:0] cfg_addr,
     input  wire [ 7:0] cfg_data,
 
     input  wire [ 4:0] go,        // one-cycle pulses, usable as signals
@@ -76,7 +82,7 @@ module fabric (
   // loop, because only odd CNTs are offered a tick on en (synth/area.sh checks).
   /* verilator lint_off UNOPTFLAT */
 
-  localparam int BYTES = 'h328;
+  localparam int BYTES = 'h329;
   reg [8*BYTES-1:0] cfg;
   always_ff @(posedge clk) begin
     if (!rst_n)      cfg <= '0;
@@ -84,9 +90,14 @@ module fabric (
       // One address check per byte. Writing cfg[{cfg_addr, 3'b000}+:8] instead
       // builds two huge shifters, whose wires congest the whole chip.
       for (int i = 0; i < BYTES; i++)
-        if (cfg_addr == 10'(i)) cfg[8*i+:8] <= cfg_data;
+        if (cfg_addr == 11'(i)) cfg[8*i+:8] <= cfg_data;
     end
   end
+
+  // A row for an FSM's memory block comes as two writes: the first byte waits here.
+  reg [7:0] row_hi;
+  always_ff @(posedge clk) if (cfg_we && cfg_addr[10] && !cfg_addr[0]) row_hi <= cfg_data;
+  wire row_we = cfg_we && cfg_addr[10] && cfg_addr[0];
 
   // Everything is numbered as if there were three equal blocks; what the third one lacks is 0.
   // level, rise and fall, per block: 4 PINs, then 2 INs
@@ -249,7 +260,7 @@ module fabric (
   function automatic logic [63:0] fsm_list(input int k);
     logic [7:0] b;
     b = (8'd1 << k) | (8'd1 << ((k + 7) % 8)) | (8'd1 << ((k + 5) % 8));
-    fsm_list = {8{b}} & (GLUE | TICK | GO | RISE | FALL | LEVEL | EMPTY | FULL | ZERO | MATCH);
+    fsm_list = {8{b}} & (ONE | GLUE | TICK | GO | RISE | FALL | LEVEL | EMPTY | FULL | ZERO | MATCH);
   endfunction
 
   // offered[h][k]: the signals that input k of a GLUE in block h chooses from
@@ -272,32 +283,22 @@ module fabric (
     glue u (.clk, .rst_n, .lut(r[15:0]), .in, .y(y[g]));
   end
 
-  for (genvar f = 0; f < 2; f++) begin : g_fsm
-    localparam int BASE = 'h200 + 'h80 * f;
-    wire [16*18-1:0] rows;
+  // FSM 0 and 1 belong to the halves; FSM 2, 3 and 4 are the second FSM of each block.
+  for (genvar f = 0; f < 5; f++) begin : g_fsm
+    localparam int H = f < 2 ? f : f - 2;
+    localparam int SEL = f < 2 ? 'h240 + 'h80 * f : f < 4 ? 'h270 + 'h80 * (f - 2) : 'h320;
     wire [7:0] in;
-    for (genvar r = 0; r < 16; r++) begin : g_row
-      assign rows[18*r+:18] = cfg[8*(BASE+4*r)+:18];
-    end
+    wire [3:0] out;
     for (genvar k = 0; k < 8; k++) begin : g_sel
-      assign in[k] = pick(half[f] & fsm_list(k),
-                          cfg[8*(BASE+'h40+k)+:6]);
+      assign in[k] = pick(half[H] & fsm_list(k), cfg[8*(SEL+k)+:6]);
     end
-    fsm u (.clk, .rst_n, .rows, .in, .out(fsm_out[4*f+:4]));
-  end
-
-  for (genvar f = 0; f < 3; f++) begin : g_small
-    localparam int BASE = f < 2 ? 'h250 + 'h80 * f : 'h300;
-    wire [8*18-1:0] rows;
-    wire [7:0] in;
-    for (genvar r = 0; r < 8; r++) begin : g_row
-      assign rows[18*r+:18] = cfg[8*(BASE+4*r)+:18];
+    fsm_ram u (.clk, .rst_n, .run(cfg[8*'h328+f]), .load(row_we && cfg_addr[9:7] == 3'(f)),
+               .load_addr(cfg_addr[6:1]), .load_row({row_hi, cfg_data}), .in, .out);
+    if (f < 2) begin : g_big
+      assign fsm_out[4*f+:4] = out;
+    end else begin : g_small
+      assign small_out[4*(f-2)+:4] = out;
     end
-    for (genvar k = 0; k < 8; k++) begin : g_sel
-      assign in[k] = pick(half[f] & fsm_list(k),
-                          cfg[8*(BASE+'h20+k)+:6]);
-    end
-    fsm #(.ROWS(8)) u (.clk, .rst_n, .rows, .in, .out(small_out[4*f+:4]));
   end
 
   wire [55:0] rc = cfg[8*'h0B0+:56];

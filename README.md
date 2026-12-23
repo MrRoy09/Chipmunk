@@ -12,7 +12,7 @@ UART, an SPI controller, an I2C controller, or several at once. No instructions 
 
 | path | what |
 | --- | --- |
-| `src/cnt.sv` `shr.sv` `pin.sv` `glue.sv` `fifo.sv` `fsm.sv` `crc.sv` | the units |
+| `src/cnt.sv` `shr.sv` `pin.sv` `glue.sv` `fifo.sv` `fsm_ram.sv` `crc.sv` | the units |
 | `src/fabric.sv` | all units, the crossbar, the register map |
 | `src/host_port.sv` | host SPI port and its commands |
 | `src/tt_um_mrroy09_chipmunk.sv` | Tiny Tapeout top level |
@@ -67,11 +67,11 @@ make formal        # bounded proof of uart_tx (docker: hdlc/formal:all)
 make area          # logic loop check, cells and area (docker: hdlc/yosys)
 ```
 
-Current size (`make area`): about 465,000 um^2 before place and route; the layout fills 57% of the 8x4 tiles.
+Current size after place and route: 568,500 um^2 of cells and 76,200 um^2 for the five memory blocks that hold the FSM tables; the layout fills 53% of the 8x4 tiles.
 
 What each protocol uses, out of the number on the chip (`python3 host/usage.py`):
 
-| Protocol | Pins (18) | CNT (16) | GLUE (32) | SHR (5) | FSM (5) | FSM states (56) | CRC (1) |
+| Protocol | Pins (18) | CNT (16) | GLUE (32) | SHR (5) | FSM (5) | FSM states (320 rows) | CRC (1) |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | UART send | 1 | 1 | - | 1 | - | - | - |
 | UART receive | 1 | 2 | 3 | 1 | - | - | - |

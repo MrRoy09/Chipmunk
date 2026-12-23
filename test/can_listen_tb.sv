@@ -10,7 +10,7 @@ module can_listen_tb;
   always #(CLK / 2) clk = ~clk;
 
   reg cfg_we = 0, line = 1;
-  reg [9:0] cfg_addr = 0;
+  reg [10:0] cfg_addr = 0;
   reg [7:0] cfg_data = 0;
   wire [7:0] tx_data = 0;
   reg [4:0] rx_pop = 0, rx_clear = 0;
@@ -102,7 +102,7 @@ module can_listen_tb;
     end
   endtask
 
-  reg [17:0] word;
+  reg [18:0] word;
   reg [1023:0] path;
   initial begin
     repeat (4) @(negedge clk);
@@ -115,6 +115,7 @@ module can_listen_tb;
       frame;  // already under way while the chip is being set up
       begin
         #20000;
+        @(negedge clk);  // or the first write is over before a clock edge sees it
         while ($fscanf(fd, "%h\n", word) == 1) begin
           {cfg_addr, cfg_data} = word; cfg_we = 1;
           @(negedge clk);

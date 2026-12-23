@@ -6,7 +6,7 @@
 module crossbar_tb;
   localparam int N = 263, V = 152;  // inputs, signals
   reg clk = 0, rst_n = 0, cfg_we = 0;
-  reg [9:0] cfg_addr = 0;
+  reg [10:0] cfg_addr = 0;
   reg [7:0] cfg_data = 0;
   reg [V-1:0] v = 0;
   always #5 clk = ~clk;
@@ -35,9 +35,9 @@ module crossbar_tb;
   end
   assign got[86:79] = dut.g_fsm[0].u.in;
   assign got[94:87] = dut.g_fsm[1].u.in;
-  assign got[102:95] = dut.g_small[0].u.in;
-  assign got[110:103] = dut.g_small[1].u.in;
-  assign got[118:111] = dut.g_small[2].u.in;
+  assign got[102:95] = dut.g_fsm[2].u.in;
+  assign got[110:103] = dut.g_fsm[3].u.in;
+  assign got[118:111] = dut.g_fsm[4].u.in;
   for (genvar i = 0; i < 32; i++) begin : gg
     assign got[119+4*i+:4] = dut.g_glue[i].u.in;
   end

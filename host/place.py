@@ -71,8 +71,8 @@ class Protocol:
             elif kind == "pin" and u not in heard and str(pins[int(n)].get("oe")) == "1" and not pins[int(n)].get("open_drain"):
                 self.choice[u] = ["out", "pin"]
         for kind, args, kw in self.calls:
-            if kind == "fsm" and len(args[2]) <= 8:
-                self.choice[f"fsm{args[0]}"] = ["small", "fsm"]
+            if kind == "fsm":  # either FSM of a block will do; "small" is its second one (FSM 2 to 4)
+                self.choice[f"fsm{args[0]}"] = ["small", "fsm"] if len(args[2]) <= 8 else ["fsm", "small"]
         # CNTs that count or start on their partner's tick have to stay next to it
         self.pairs = {args[0] // 2 for kind, args, kw in self.calls
                       if kind == "cnt" and f"cnt{args[0] ^ 1}" in (kw.get("start"), kw.get("en"))}

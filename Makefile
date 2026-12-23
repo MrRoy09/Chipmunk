@@ -5,8 +5,10 @@
 #   make formal  bounded proof of the tx frame contract (docker)
 #   make area    logic loop check, mapped cells + area on CMOS5L (docker)
 
-UNITS := src/cnt.sv src/shr.sv src/pin.sv src/glue.sv src/fifo.sv src/fsm.sv src/crc.sv
-SRCS := $(UNITS) src/fabric.sv src/host_port.sv src/tt_um_mrroy09_chipmunk.sv
+UNITS := src/cnt.sv src/shr.sv src/pin.sv src/glue.sv src/fifo.sv src/fsm_ram.sv src/crc.sv
+# The kit's simulation model of the memory block (Apache-2.0, copied unchanged from the kit).
+RAM_MODEL := test/ihp_sram/RM_IHPSG13_1P_64x16_c2.v test/ihp_sram/RM_IHPSG13_1P_core_behavioral.v
+SRCS := $(UNITS) src/ram_box.v src/fabric.sv src/host_port.sv src/tt_um_mrroy09_chipmunk.sv
 
 .PHONY: all lint unit sim test formal area clean
 all: test
@@ -24,7 +26,7 @@ sim: test/.venv
 
 # One target per testbench, so `make -j12 unit` runs them side by side.
 # The slow ones come first, so that a parallel run does not end waiting for one.
-UNIT_TESTS := servo i2c_target quadrature ethernet dht22 wiegand dali can_listen nec can onewire place i2c_read crossbar i2c_units fabric cnt shr pin glue fifo fsm crc uart_units spi_units spi_burst ws2812 spi_target i2s link cross bridge dmx ps2 rs485 dshot jtag lin dcc hx711 nec_listen swd mdio ssi biss stepper pair wave match waves
+UNIT_TESTS := servo i2c_target quadrature ethernet dht22 wiegand dali can_listen nec can onewire place i2c_read crossbar i2c_units fabric cnt shr pin glue fifo fsm_ram host_port crc uart_units spi_units spi_burst ws2812 spi_target i2s link cross bridge dmx ps2 rs485 dshot jtag lin dcc hx711 nec_listen swd mdio ssi biss stepper pair wave match waves
 
 unit: $(UNIT_TESTS:%=unit-%)
 
@@ -33,7 +35,7 @@ unit-waves:
 
 unit-%:
 	@mkdir -p test/sim_build
-	@iverilog -g2012 -I test -s $*_tb -o test/sim_build/$*_tb src/fabric.sv $(UNITS) src/uart_tx.sv test/$*_tb.sv
+	@iverilog -g2012 -DFUNCTIONAL -I test -s $*_tb -o test/sim_build/$*_tb src/fabric.sv src/host_port.sv $(UNITS) $(RAM_MODEL) src/uart_tx.sv test/$*_tb.sv
 	@python3 $(if $(filter crossbar,$*),test/crossbar_map.py,$(firstword $(wildcard test/$*_config.py) test/fabric_config.py)) > test/sim_build/$*.hex
 	@vvp -n test/sim_build/$*_tb +cfg=test/sim_build/$*.hex
 

@@ -9,7 +9,7 @@ module i2s_tb;
   always #(CLK / 2) clk = ~clk;
 
   reg cfg_we = 0;
-  reg [9:0] cfg_addr = 0;
+  reg [10:0] cfg_addr = 0;
   reg [7:0] cfg_data = 0, tx_data = 0;
   reg [4:0] go = 0, tx_push = 0, tx_clear = 0, rx_pop = 0, rx_clear = 0;
   wire [4:0] tx_empty, tx_full, rx_empty, rx_full;
@@ -17,7 +17,7 @@ module i2s_tb;
   wire [7:0] pad_out, pad_oe;
   fabric dut (.*, .only_in(4'hF), .only_out(), .pad_in(8'hFF));
 
-  reg [17:0] word;
+  reg [18:0] word;
   reg [1023:0] path;
   integer fd;
   task configure;

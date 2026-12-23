@@ -11,7 +11,7 @@ module fabric_tb;
   always #(CLK / 2) clk = ~clk;
 
   reg cfg_we = 0;
-  reg [9:0] cfg_addr = 0;
+  reg [10:0] cfg_addr = 0;
   reg [7:0] cfg_data = 0, tx_data = 0;
   reg [4:0] go = 0, tx_push = 0, tx_clear = 0, rx_pop = 0, rx_clear = 0;
   wire [4:0] tx_empty, tx_full, rx_empty, rx_full;
@@ -112,7 +112,7 @@ module fabric_tb;
     end
   endtask
 
-  reg [17:0] word;
+  reg [18:0] word;
   reg [1023:0] path;
   integer fd, r, j, ns, ni, nread = 0, writes = 0;
   reg [7:0] i2c_msg[8], uart_msg;

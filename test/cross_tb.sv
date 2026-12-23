@@ -7,7 +7,7 @@ module cross_tb;
   localparam int DELAY = 6;
   reg clk = 0, rst_n = 0, cfg_we = 0;
   always #5 clk = ~clk;
-  reg [9:0] cfg_addr = 0;
+  reg [10:0] cfg_addr = 0;
   reg [7:0] cfg_data = 0;
   wire [7:0] pad_out, pad_oe;
   wire [5:0] only_out;
@@ -19,7 +19,7 @@ module cross_tb;
               .only_out, .only_in({in[5:4], in[1:0]}));
   wire [7:0] got = {pad_out[2], only_out[2:0], pad_out[6], only_out[5:3]};
 
-  reg [17:0] word;
+  reg [18:0] word;
   reg [1023:0] path;
   integer fd, i, j;
   initial begin

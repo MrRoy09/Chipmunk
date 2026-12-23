@@ -122,7 +122,7 @@ def table():
             rows[name, pins] = (len(pins), count)
     if set(rows) != set(NAMES):
         raise SystemExit(f"names and settings differ: {set(rows) ^ set(NAMES)}")
-    lines = ["| Protocol | Pins (18) | CNT (16) | GLUE (32) | SHR (5) | FSM (5) | FSM states (56) | CRC (1) |",
+    lines = ["| Protocol | Pins (18) | CNT (16) | GLUE (32) | SHR (5) | FSM (5) | FSM states (320 rows) | CRC (1) |",
              "| --- | --- | --- | --- | --- | --- | --- | --- |"]
     for key, name in NAMES.items():
         pins, n = rows[key]

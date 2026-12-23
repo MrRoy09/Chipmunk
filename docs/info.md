@@ -11,7 +11,7 @@ and a crossbar that connects them:
 | CNT | 16 | counts clocks or events and ticks |
 | SHR | 5 | 8-bit shift register with a TX and an RX FIFO, and a comparator on its 8 bits |
 | GLUE | 32 | any function of 4 signals, with a flip-flop |
-| FSM | 5 | steps through a table of up to 16 states (two of them) or 8 (the other three) |
+| FSM | 5 | steps through a table of up to 64 rows, kept in one of the kit's 64x16 memory blocks |
 | CRC | 1 | checksum of 1 to 16 bits, worked out as the bits go by |
 
 The host writes the settings and connections over SPI after power-up. A UART
@@ -40,6 +40,7 @@ is the command:
 | `0x3M` | go, one bit per lane | |
 | `0x4M` `0x5M` | clear TX / RX FIFOs | |
 | `0xB1` `0xC1` `0xD1` | go, clear TX and clear RX for lane 4 | |
+| `0x7L` | load the table of FSM L, from its row 0 on (while that FSM is stopped) | rows, two bytes each, high byte first |
 | `0x60` | status | read {tx_full, tx_empty}, {rx_full, rx_empty} of lanes 0-3, then all four flags of lane 4 |
 
 While sending any command the host reads {tx_full, RX byte waiting}.

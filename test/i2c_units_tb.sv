@@ -18,19 +18,21 @@ module i2c_units_tb;
 
   // ---- the table ----  inputs: 0 go, 1 tick, 2 SCL falling, 3 byte done, 4 ok
   // out = {SCL running, SCL level, SDA from SHR, SDA level}
-  function [17:0] row(input [2:0] w, input [2:0] c, input [3:0] y, input [3:0] n, input [3:0] o);
-    row = {w, c, y, n, o};
+  // A row: wait for input w; then go to row y if input c is 1, else to the next row.
+  function [15:0] row(input [2:0] w, input [2:0] c, input [5:0] y, input [3:0] o);
+    row = {w, c, y, o};
   endfunction
-  wire [16*18-1:0] rows = {
-    162'b0,
-    row(1, 0, 0, 0, 4'b0100),  // 6 Stop B:  SCL high, SDA low; Idle then lets SDA rise
-    row(1, 0, 6, 6, 4'b0000),  // 5 Stop A:  both low
-    row(2, 4, 3, 5, 4'b1001),  // 4 ACK:     let go of SDA; answered and more to send?
-    row(3, 0, 4, 4, 4'b1010),  // 3 Byte:    SDA from SHR
-    row(1, 0, 3, 3, 4'b0000),  // 2 Start B: both low
-    row(1, 0, 2, 2, 4'b0100),  // 1 Start A: SCL high, SDA low
-    row(0, 0, 1, 1, 4'b0101)   // 0 Idle:    let go of both
+  wire [7*16-1:0] rows = {
+    row(1, 1, 0, 4'b0100),  // 6 Stop B:  SCL high, SDA low; Idle then lets SDA rise
+    row(1, 1, 6, 4'b0000),  // 5 Stop A:  both low
+    row(2, 4, 3, 4'b1001),  // 4 ACK:     let go of SDA; answered and more to send? Else Stop A
+    row(3, 3, 4, 4'b1010),  // 3 Byte:    SDA from SHR
+    row(1, 1, 3, 4'b0000),  // 2 Start B: both low
+    row(1, 1, 2, 4'b0100),  // 1 Start A: SCL high, SDA low
+    row(0, 0, 1, 4'b0101)   // 0 Idle:    let go of both
   };
+  reg f_run = 0, f_load = 0;
+  reg [5:0] f_addr = 0;
 
   // ---- the controller ----
   wire tick, done, scl_i, sda_i, falling, shift, ok, load, dout, sda_level, empty;
@@ -38,7 +40,8 @@ module i2c_units_tb;
   wire [3:0] st;
   wire run = st[3], scl_lvl = st[2], data = st[1], sda_lvl = st[0];
 
-  fsm  f (.clk, .rst_n, .rows, .in({3'b0, ok, done, falling, tick, go}), .out(st));
+  fsm_ram f (.clk, .rst_n, .run(f_run), .load(f_load), .load_addr(f_addr), .load_row(rows[16*f_addr+:16]),
+             .in({3'b0, ok, done, falling, tick, go}), .out(st));
   cnt  a (.clk, .rst_n, .period(half), .start_value(16'd0), .start(go), .en(1'b1), .tick);
   cnt  b (.clk, .rst_n, .period(16'd7), .start_value(16'd0), .start(go), .en(shift), .tick(done));
   glue g_scl   (.clk, .rst_n, .lut(16'h66F0), .in({run, scl_lvl, tick, scl_i}), .y(scl_i));     // run ? scl^tick : level
@@ -141,6 +144,10 @@ module i2c_units_tb;
   initial begin
     repeat (2) @(negedge clk);
     rst_n = 1;
+    f_load = 1;
+    for (k = 0; k < 7; k = k + 1) begin f_addr = k[5:0]; @(negedge clk); end
+    f_load = 0;
+    f_run = 1;
     repeat (4) @(negedge clk);
     drive = 1;
     repeat (200) @(negedge clk);

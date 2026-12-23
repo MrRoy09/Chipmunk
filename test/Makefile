@@ -3,7 +3,7 @@ SIM ?= icarus
 FST ?= -fst
 TOPLEVEL_LANG ?= verilog
 SRC_DIR = $(CURDIR)/../src
-PROJECT_SOURCES = cnt.sv shr.sv pin.sv glue.sv fifo.sv fsm.sv crc.sv fabric.sv host_port.sv tt_um_mrroy09_chipmunk.sv
+PROJECT_SOURCES = cnt.sv shr.sv pin.sv glue.sv fifo.sv fsm_ram.sv crc.sv fabric.sv host_port.sv tt_um_mrroy09_chipmunk.sv
 
 ifneq ($(GATES),yes)
 SIM_BUILD        = sim_build/rtl
@@ -19,6 +19,10 @@ VERILOG_SOURCES += $(wildcard $(PDK_LIBS_REF)/$(PDK_CELL_PREFIX)_stdcell/verilog
 VERILOG_SOURCES += $(PDK_LIBS_REF)/$(PDK_CELL_PREFIX)_stdcell/verilog/$(PDK_CELL_PREFIX)_stdcell.v
 VERILOG_SOURCES += $(CURDIR)/gate_level_netlist.v
 endif
+
+# The kit's simulation model of the memory block, for both kinds of run
+COMPILE_ARGS    += -DFUNCTIONAL
+VERILOG_SOURCES += $(CURDIR)/ihp_sram/RM_IHPSG13_1P_64x16_c2.v $(CURDIR)/ihp_sram/RM_IHPSG13_1P_core_behavioral.v
 
 COMPILE_ARGS += -g2012 -I$(SRC_DIR)
 VERILOG_SOURCES += $(CURDIR)/tb.v

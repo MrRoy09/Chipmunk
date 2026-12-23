@@ -553,8 +553,9 @@ async def test_can_frames(dut):
     """Decode frames on p0 the way a CAN receiver would: destuff, then check the CRC."""
     await reset(dut)
     rng = random.Random(7)
-    host = Host(dut, half_ps=48_000)  # 10 MHz, to keep up with the longest frame
+    host = Host(dut)
     await host.configure(CAN)
+    host.half = 48_000  # 10 MHz, to keep up with the longest frame. Only for writing: too fast to read back
     bit = 60 * CLK_PS
     for size in (0, 1, 8, 8):
         ident, data = rng.randrange(2048), rng.randbytes(size)

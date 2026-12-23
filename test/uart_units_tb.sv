@@ -41,8 +41,12 @@ module uart_units_tb;
   //   0 Idle: wait for in[0] = fall, go to 1, output 0
   //   1 Busy: wait for in[1] = done, go to 0, output 1
   wire [3:0] f_out;
-  fsm f (.clk, .rst_n, .in({6'b0, r_done, fall}), .out(f_out),
-         .rows({252'b0, {3'd1, 3'd0, 4'd0, 4'd0, 4'd1}, {3'd0, 3'd0, 4'd1, 4'd1, 4'd0}}));
+  // The table is loaded during the four clocks of reset: one row per clock, then run.
+  reg [1:0] f_n = 0;
+  always @(posedge clk) if (!f_n[1]) f_n <= f_n + 1'b1;
+  fsm_ram f (.clk, .rst_n, .run(f_n[1]), .load(!f_n[1]), .load_addr({5'b0, f_n[0]}),
+             .load_row(f_n[0] ? {3'd1, 3'd1, 6'd0, 4'd1} : {3'd0, 3'd0, 6'd1, 4'd0}),
+             .in({6'b0, r_done, fall}), .out(f_out));
   always @(negedge clk)
     if (rst_n && f_out[0] !== busy) $fatal(1, "fsm busy=%b, glue busy=%b", f_out[0], busy);
 

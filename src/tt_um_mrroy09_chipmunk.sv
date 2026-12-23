@@ -25,7 +25,7 @@ module tt_um_mrroy09_chipmunk (
   wire rst_sync_n = reset_s[1];
 
   wire        cfg_we;
-  wire [ 9:0] cfg_addr;
+  wire [10:0] cfg_addr;
   wire [ 7:0] data;
   wire [ 4:0] go, tx_push, tx_clear, tx_empty, tx_full, rx_pop, rx_clear, rx_empty, rx_full;
   wire [39:0] rx_data;

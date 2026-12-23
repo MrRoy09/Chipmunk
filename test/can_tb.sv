@@ -10,7 +10,7 @@ module can_tb;
   always #(CLK / 2) clk = ~clk;
 
   reg cfg_we = 0;
-  reg [9:0] cfg_addr = 0;
+  reg [10:0] cfg_addr = 0;
   reg [7:0] cfg_data = 0, tx_data = 0;
   reg [4:0] go = 0, tx_push = 0, tx_clear = 0, rx_pop = 0, rx_clear = 0;
   wire [4:0] tx_empty, tx_full, rx_empty, rx_full;
@@ -27,12 +27,12 @@ module can_tb;
   reg [7:0] bytes[16];
   reg [10:0] ident;
   reg [15:0] word_a;
-  reg [17:0] word;
+  reg [18:0] word;
   reg [1023:0] path;
   integer fd, r, n, i, j, k, len, m, run, count = 0, stuffed = 0, at_end = 0;
   reg last;
 
-  task set(input [9:0] a, input [7:0] b);
+  task set(input [10:0] a, input [7:0] b);
     begin cfg_addr = a; cfg_data = b; cfg_we = 1; @(negedge clk) cfg_we = 0; end
   endtask
 
@@ -63,7 +63,7 @@ module can_tb;
     if (!$value$plusargs("cfg=%s", path)) $fatal(1, "need +cfg=file");
     fd = $fopen(path, "r");
     if (fd == 0) $fatal(1, "cannot open config");
-    while ($fscanf(fd, "%h\n", word) == 1) set(word[17:8], word[7:0]);
+    while ($fscanf(fd, "%h\n", word) == 1) set(word[18:8], word[7:0]);
     repeat (500) @(negedge clk);
 
     for (r = 0; r < 250; r = r + 1) begin

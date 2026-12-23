@@ -11,6 +11,11 @@
 //   0xB1 0xC1 0xD1  the same three for lane 4
 //   0x60       read {tx_full, tx_empty}, then {rx_full, rx_empty} of lanes 0-3,
 //              then {tx_full, tx_empty, rx_full, rx_empty} of lane 4
+//   0x7L       load the table of FSM L (0-4): the bytes that follow are rows, two bytes
+//              each, high byte first, from row 0 upward. Inside the chip they are register
+//              writes like the others, to 0x400 + 0x80 L onward (see src/fabric.sv), so a
+//              last byte without its pair is dropped, and after 64 rows the bytes go on
+//              into the table of FSM L+1.
 //
 // During every command byte the host reads {tx_full, RX byte waiting} of lanes 0-3.
 //
@@ -29,7 +34,7 @@ module host_port (
     output wire        miso,
 
     output reg         cfg_we,
-    output reg  [ 9:0] cfg_addr,
+    output reg  [10:0] cfg_addr,
     output reg  [ 7:0] data,      // for cfg_we and tx_push
     output reg  [ 4:0] go,
     output reg  [ 4:0] tx_push,
@@ -43,7 +48,7 @@ module host_port (
     input  wire [ 4:0] rx_full
 );
 
-  localparam logic [3:0] SET = 0, PUSH = 1, READ = 2, GO = 3, CLEAR_TX = 4, CLEAR_RX = 5, STATUS = 6;
+  localparam logic [3:0] SET = 0, PUSH = 1, READ = 2, GO = 3, CLEAR_TX = 4, CLEAR_RX = 5, STATUS = 6, ROWS = 7;
   typedef enum logic [1:0] {COMMAND, ADDRESS, DETAILS} stage_t;
 
   reg [2:0] sck_s;
@@ -103,15 +108,16 @@ module host_port (
             if (in[6:4] == GO[2:0]) go <= in[7] ? {in[0], 4'b0} : {1'b0, in[3:0]};
             if (in[6:4] == CLEAR_TX[2:0]) tx_clear <= in[7] ? {in[0], 4'b0} : {1'b0, in[3:0]};
             if (in[6:4] == CLEAR_RX[2:0]) rx_clear <= in[7] ? {in[0], 4'b0} : {1'b0, in[3:0]};
+            if (in[7:4] == ROWS) cfg_addr <= {1'b1, in[2:0], 7'b0};
           end
           ADDRESS: begin
-            cfg_addr <= {lane[1:0], in};
+            cfg_addr <= {1'b0, lane[1:0], in};
             stage    <= DETAILS;
           end
           default: begin
             data <= in;
             if (count != 2) count <= count + 1'b1;
-            if (op == SET) cfg_we <= 1'b1;
+            if (op == SET || op == ROWS) cfg_we <= 1'b1;
             if (op == PUSH) tx_push <= 5'd1 << lane;
             if (op == READ && showing) rx_pop <= 5'd1 << lane;
           end

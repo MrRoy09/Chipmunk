@@ -4,7 +4,7 @@
     c.cnt(0, period=29, start="go0", en="glue2")
     c.glue(0, lambda tick, sck: sck ^ tick, "cnt0", "glue0")
     c.pin(0, out="glue0", oe="1")
-    c.writes()  -> [(address, byte), ...], in a safe order: pins switched on last
+    c.writes()  -> [(address, byte), ...], in a safe order: FSM tables first, pins switched on last
     set_registers(c.writes())  -> SPI messages for the host port
 
 Signals: 0 1 cnt<0-15> (tick) shr<0-4> (dout) glue<0-31> fsm<0-4>.<0-3>
@@ -55,7 +55,7 @@ OFFERS = {
     "shr.push": {"glue", "cnt"},
     "pin.out": {"1", "shr", "glue", "fsm", "crc"},
     "pin.oe": {"1", "glue", "fsm"},
-    "fsm.in": {"glue", "cnt", "go", "level", "txempty", "rxfull", "crczero", "match"} | EDGES,
+    "fsm.in": {"1", "glue", "cnt", "go", "level", "txempty", "rxfull", "crczero", "match"} | EDGES,
     "cross": {"glue"},
     "crc.clear": {"glue", "go", "fsm"},
     "crc.en": {"glue", "cnt"} | EDGES,
@@ -123,6 +123,8 @@ def fsm_places(half, names):
     """Which FSM input each signal goes to, or None if they compete for the same ones.
     Signal i (its select number) reaches inputs i, i+1 and i+3, modulo 8."""
     def reach(name):
+        if name == "1":
+            return [1, 2, 4]
         kind, n = parse(name)
         i = HALF[kind][0] + n % HALF[kind][1]
         return [(i + d) % 8 for d in (0, 1, 3)]
@@ -138,6 +140,58 @@ def fsm_places(half, names):
         return False
     if all(seat(n, set()) for n in names):
         return [next(k for k in taken if taken[k] == n) for n in names]
+
+
+ROWS = 0x400  # FSM f's row r: its high byte at ROWS + 0x80 f + 2 r, its low byte after it
+RUN = 0x328   # bit f: FSM f runs
+
+
+def fsm_table(rows):
+    """Lay a table out for an FSM's memory block: ([(wait, check, target, out)], needs a 1).
+
+    In the block a row goes to its target on yes and to the row below it on no. So the
+    state a row goes to on no is put right below it. A state can only sit below one row, and
+    the first state stays on row 0. Where the state cannot sit there, the row below is
+      - a copy of it, if it does not branch: that behaves exactly like the state;
+      - otherwise a jump: a row that waits for constant 1 and goes there. It drives the
+        outputs of the state it goes to, so those are on time, but that state looks at its
+        inputs one clock late. A row that stays on no (wait again) gets a jump back to itself.
+    A row that does not branch names its wait signal twice, so it always takes its target."""
+    states = list(rows)
+    full = {s: (r if len(r) == 5 else (r[0], r[0], r[1], r[1], r[2])) for s, r in rows.items()}
+    branch = {s: full[s][3] for s in states if full[s][2] != full[s][3]}
+    below, seated = {}, {states[0]}
+    for s, no in branch.items():
+        end = no
+        while end in below:
+            end = below[end]
+        if no not in seated and end != s:  # not below another row already, and not a loop
+            below[s] = no
+            seated.add(no)
+    order = []  # (state, "row" / "copy" / "jump")
+    for head in states:
+        if head != states[0] and head in seated:
+            continue
+        s = head
+        while True:
+            order.append((s, "row"))
+            if s not in branch:
+                break
+            if s not in below:
+                order.append((branch[s], "jump" if branch[s] in branch else "copy"))
+                break
+            s = below[s]
+    at = {s: i for i, (s, how) in enumerate(order) if how == "row"}
+    table = []
+    for s, how in order:
+        wait, check, yes, _, out = full[s]
+        if how == "jump":
+            table.append(("1", "1", at[s], out))
+        elif how == "copy" or s not in branch:
+            table.append((wait, wait, at[yes], out))
+        else:
+            table.append((wait, check, at[yes], out))
+    return table, any(how == "jump" for _, how in order)
 
 
 def cnt_address(c):
@@ -252,25 +306,26 @@ class Config:
     def fsm(self, f, inputs, rows):
         """rows: state -> (wait for, next, outputs) or (wait for, check, yes, no, outputs).
         Signals are named as in inputs; outputs is a 4-bit number, bit k = fsm<f>.<k>.
-        FSM 0 and 1 have 16 rows, the others 8."""
-        base, most, sel = (0x200 + 0x80 * f, 16, 0x40) if f < 2 else (0x250 + 0x80 * (f - 2) if f < 4 else 0x300, 8, 0x20)
-        states = list(rows)
-        if len(inputs) > 8 or len(states) > most:
-            raise ValueError(f"FSM {f} has 8 inputs and {most} rows")
+        The first state is where it starts. An FSM has 8 inputs and 64 rows; fsm_table says
+        when a table needs more rows than it has states, and one input for a constant 1."""
+        table, one = fsm_table(rows)
+        inputs = list(inputs) + ["1"] * (one and "1" not in inputs)
+        if len(inputs) > 8 or len(table) > 64:
+            raise ValueError(f"FSM {f} has 8 inputs and 64 rows; this table needs {len(inputs)} and {len(table)}")
+        sel = 0x240 + 0x80 * f if f < 2 else 0x270 + 0x80 * (f - 2) if f < 4 else 0x320
         block = f if f < 2 else f - 2
         numbers = [self._local("fsm.in", block, 1, name) for name in inputs]
         places = fsm_places(block, inputs)
         if places is None:
             raise ValueError(f"fsm{f}: {inputs} compete for the same inputs, number some units differently")
         for k in range(8):
-            self._put(base + sel + k, numbers[places.index(k)] if k in places else 0)
+            self._put(sel + k, numbers[places.index(k)] if k in places else 0)
         at = dict(zip(inputs, places))
-        for r, state in enumerate(states):
-            row = rows[state]
-            wait, check, yes, no, out = row if len(row) == 5 else (row[0], row[0], row[1], row[1], row[2])
-            word = (at[wait] << 15 | at[check] << 12
-                    | states.index(yes) << 8 | states.index(no) << 4 | out)
-            self._put(base + 4 * r, word, 3)
+        for r, (wait, check, target, out) in enumerate(table):
+            word = at[wait] << 13 | at[check] << 10 | target << 4 | out
+            self._put(ROWS + 0x80 * f + 2 * r, word >> 8)
+            self._put(ROWS + 0x80 * f + 2 * r + 1, word & 0xFF)
+        self.regs[RUN] = self.regs.get(RUN, 0) | 1 << f
 
     @kept
     def crc(self, poly, width, ones=0, invert=0, clear="0", en="0", send="0", din="0"):
@@ -284,7 +339,9 @@ class Config:
             self._put(0xB3 + i, self._local(f"crc.{port}", 0, 1, name))
 
     def writes(self):
-        """In the order that keeps a half-written setup quiet. A GLUE gets its inputs first
+        """In the order that keeps a half-written setup quiet. The FSM tables go first, and
+        the run bits after every unit's inputs, so an FSM starts with its table and its
+        inputs in place. A GLUE gets its inputs first
         and its LUT later: with the LUT still 0 it stays low, but a finished LUT on unset
         inputs, which read 0, could start something. Then the counters, once everything
         they feed is ready, in the order cnt() was called: give a counter that keeps another one
@@ -292,6 +349,8 @@ class Config:
         given = {a: i for i, a in enumerate(self.regs)}
 
         def turn(a):
+            if a >= ROWS:
+                return -1  # FSM rows
             if a < 0x60 or 0xC0 <= a < 0xE0:
                 return 2  # CNT
             if (0x80 <= a < 0xA0 or 0xE8 <= a < 0xF0) and a % 4 == 2 or 0xA0 <= a < 0xA8:
@@ -303,11 +362,17 @@ class Config:
 # ---- host port messages (src/host_port.sv): one list of bytes per CS-low period ----
 
 def set_registers(writes):
-    """Runs of neighbouring addresses share one message."""
+    """Runs of neighbouring addresses share one message. FSM rows (addresses from ROWS on) go
+    with the command that loads a table from its row 0."""
     messages, following = [], None
     for addr, byte in writes:
         if addr != following:
-            messages.append([addr >> 8, addr & 0xFF])
+            if addr < ROWS:
+                messages.append([addr >> 8, addr & 0xFF])
+            elif (addr - ROWS) % 0x80 == 0:
+                messages.append([0x70 | (addr - ROWS) // 0x80])
+            else:
+                raise ValueError(f"FSM rows are loaded from row 0 on, not from {addr:#x}")
         messages[-1].append(byte)
         following = addr + 1
     return messages

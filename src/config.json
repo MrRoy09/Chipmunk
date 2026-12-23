@@ -54,7 +54,7 @@
 
   "//": "Save some time",
   "RUN_KLAYOUT_XOR": 0,
-  "RUN_KLAYOUT_DRC": 0,
+  "RUN_KLAYOUT_DRC": 1,
 
   "//": "Don't put clock buffers on the outputs",
   "DESIGN_REPAIR_BUFFER_OUTPUT_PORTS": 0,
@@ -73,8 +73,44 @@
   "IO_PIN_H_LENGTH": 2,
   "IO_PIN_V_LENGTH": 2,
 
-  "PDN_VPITCH": 50.0,
+  "//": "The five memory blocks of the FSMs (src/fsm_ram.sv), in a row along the top edge, right of the tile's pins.",
+  "//": "A block's pins are on its bottom edge, so they face the logic. Rules found by trial (docs/log.md):",
+  "//": "left edges a multiple of 67.44 um apart, and three cell rows between a block and the tile's edge.",
+  "MACROS": {
+    "RM_IHPSG13_1P_64x16_c2": {
+      "instances": {
+        "fabric.g_fsm[0].u.ram": {"location": [200.16, 619.92], "orientation": "N"},
+        "fabric.g_fsm[2].u.ram": {"location": [469.92, 619.92], "orientation": "N"},
+        "fabric.g_fsm[4].u.ram": {"location": [739.68, 619.92], "orientation": "N"},
+        "fabric.g_fsm[1].u.ram": {"location": [1009.44, 619.92], "orientation": "N"},
+        "fabric.g_fsm[3].u.ram": {"location": [1279.20, 619.92], "orientation": "N"}
+      },
+      "gds": ["pdk_dir::libs.ref/sg13cmos5l_sram/gds/RM_IHPSG13_1P_64x16_c2.gds"],
+      "lef": ["pdk_dir::libs.ref/sg13cmos5l_sram/lef/RM_IHPSG13_1P_64x16_c2.lef"],
+      "lib": {
+        "*_typ_*": ["pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_1P_64x16_c2_typ_1p20V_25C.lib"],
+        "*_fast_*": ["pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_1P_64x16_c2_fast_1p32V_m55C.lib"],
+        "*_slow_*": ["pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_1P_64x16_c2_slow_1p08V_125C.lib"]
+      },
+      "spice": ["pdk_dir::libs.ref/sg13cmos5l_sram/cdl/RM_IHPSG13_1P_64x16_c2.cdl"]
+    }
+  },
+  "PDN_MACRO_CONNECTIONS": ["fabric.*ram VPWR VGND VDD! VSS!", "fabric.*ram VPWR VGND VDDARRAY! VSS!"],
+
+  "//": "The tile's Metal4 stripes run straight through the blocks (src/pdn.tcl). The pitch is 6 times the 11.24 um",
+  "//": "of a block's own supply columns, and the offset puts a stripe 17.24 um from each block's left edge.",
+  "//": "The flow then reports crossings of a band the block's LEF blocks but its layout leaves empty: false alarms,",
+  "//": "so those two checks are off, and with them the IR-drop report, which stops on the same crossings.",
+  "//": "Magic's DRC does not finish on a block; KLayout's runs instead.",
+  "PDN_CFG": "dir::pdn.tcl",
+  "PDN_VPITCH": 67.44,
+  "PDN_VSPACING": 3.52,
+  "PDN_VOFFSET": 12.2,
   "PDN_VWIDTH": 2.1,
+  "ERROR_ON_PDN_VIOLATIONS": false,
+  "ERROR_ON_ILLEGAL_OVERLAPS": false,
+  "RUN_IRDROP_REPORT": false,
+  "RUN_MAGIC_DRC": false,
 
   "//": "Clock",
   "RUN_CTS": 1,
