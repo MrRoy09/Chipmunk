@@ -13,7 +13,7 @@ import random
 import re
 from collections import Counter
 
-from chipmunk import PADS, Config, fsm_places, glue_places
+from chipmunk import PADS, Config, fsm_inputs, fsm_places, glue_places
 
 PER_HALF = {"cnt": 6, "glue": 12, "shr": 2, "fsm": 1, "small": 1, "pin": 4, "out": 3, "in": 2}
 THIRD = {"cnt": 4, "glue": 8, "shr": 1, "fsm": 0, "small": 1, "pin": 2, "out": 1, "in": 1}
@@ -98,7 +98,7 @@ class Protocol:
 
     def settle(self, half, new, free, rng, steps=300):
         """Swap numbers until no GLUE or FSM has signals that compete for its inputs, or None."""
-        groups = [(glue_places, args[2:]) if kind == "glue" else (fsm_places, tuple(args[1]))
+        groups = [(glue_places, args[2:]) if kind == "glue" else (fsm_places, tuple(fsm_inputs(*args[1:])))
                   for kind, args, _ in self.calls if kind in ("glue", "fsm")]
         paired = {f"cnt{2 * p + i}" for p in self.pairs for i in (0, 1)}
 

@@ -33,12 +33,13 @@ module can_listen_tb;
 
   // ---- the sender ----
   realtime bit_ns = 1000;
+  reg sweep = 0;  // steady edges
   integer run = 0, nstuff = 0;
   reg last = 1;
   task raw(input b);  // edges up to 40 ns early or late; the next bit makes up for it
     realtime j;
     begin
-      j = $urandom_range(40);
+      j = sweep ? 0 : $urandom_range(40);
       #j line = b;
       #(bit_ns - j);
     end
@@ -62,7 +63,7 @@ module can_listen_tb;
   task build(input integer size);
     begin
       n = size;
-      ident = $urandom_range(3) == 0 ? 11'h000 : $urandom;
+      ident = sweep || $urandom_range(3) == 0 ? 11'h000 : $urandom;
       head = {1'b0, ident, 3'b000, 1'(n >> 3)};
       for (i = 0; i < 16; i = i + 1) f[i] = head[15-i];
       for (i = 0; i < 3; i = i + 1) f[16+i] = 1'(n >> (2 - i));
@@ -126,12 +127,17 @@ module can_listen_tb;
     if (nheard != 0) $fatal(1, "stored part of a frame that began before setup");
 
     for (r = 0; r < 400; r = r + 1) begin
-      bit_ns = 988.0 + $urandom_range(240) / 10.0;
+      // The first 130 frames, with steady edges, begin half a clock later each time measured
+      // against the chip's bit timer, and have four 0s after the start bit: once the timer
+      // ticked in the very clock the start bit arrived, and the 0s then counted as six equal bits.
+      sweep = r < 130;
+      bit_ns = sweep ? 1000.0 : 988.0 + $urandom_range(240) / 10.0;
       ack = $urandom_range(3) != 0;
       build($urandom_range(8));
       frame;
       check;
-      case ($urandom_range(9))
+      if (sweep) #(r * CLK / 2);
+      else case ($urandom_range(9))
         0: #($urandom_range(20000));          // a quiet bus
         1: begin                              // a glitch too short to be a start bit
           line = 0; #($urandom_range(500)); line = 1; #12000;

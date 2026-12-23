@@ -11,6 +11,8 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent.parent / "host"))
 import biss_config  # noqa: E402
+import can_ack_config  # noqa: E402
+import can_arb_config  # noqa: E402
 import can_config  # noqa: E402
 import can_listen_config  # noqa: E402
 import dali_config  # noqa: E402
@@ -56,6 +58,7 @@ PROTOCOLS = {
     "spi": alone(fabric_config.spi), "spi_target": spi_target_config.c, "i2c": alone(fabric_config.i2c),
     "i2s": i2s_config.c, "ws2812": ws2812_config.c, "onewire": onewire_config.c, "dmx": dmx_config.c,
     "ps2": ps2_config.c, "nec": nec_config.c, "can": can_config.c, "can_listen": can_listen_config.c,
+    "can_ack": can_ack_config.c, "can_arb": can_arb_config.c,
     "dshot": dshot_config.c, "wiegand": wiegand_config.c, "dht22": dht22_config.c, "rs485": rs485_config.c,
     "dali": dali_config.c, "jtag": jtag_config.c, "lin": lin_config.c, "dcc": dcc_config.c, "hx711": hx711_config.c,
     "nec_listen": nec_listen_config.c, "swd": swd_config.c, "mdio": mdio_config.c, "ssi": ssi_config.c,

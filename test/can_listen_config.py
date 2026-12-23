@@ -34,7 +34,11 @@ def add(c):
     c.fsm(1, ["glue15", "pin4.level", "pin4.fall", "cnt6"], {
         "hunt":  ("glue15", "pin4.level", "idle", "hunt", 0b10),  # joining a busy bus, or after an error
         "idle":  ("pin4.fall", "start", 0b00),
-        "start": ("cnt6", "pin4.level", "idle", "frame", 0b11),  # still low, or only a glitch?
+        # Still low, or only a glitch? The run counter is held here, so the start bit is the
+        # first bit of its run whatever "the bit before" says: the bit timer runs on between
+        # frames, and a tick of it in the very clock the falling edge arrives has already taken
+        # the 0 as the bit before. An identifier that began 0000 was then thrown away.
+        "start": ("cnt6", "pin4.level", "idle", "frame", 0b01),
         "frame": ("glue15", "pin4.level", "idle", "hunt", 0b11),
     })
     c.glue(12, lambda tick, stuff, on: tick & (1 ^ stuff) & on, "cnt6", "cnt7", "fsm1.0")  # a real bit: shift

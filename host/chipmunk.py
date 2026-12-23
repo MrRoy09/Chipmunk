@@ -142,6 +142,13 @@ def fsm_places(half, names):
         return [next(k for k in taken if taken[k] == n) for n in names]
 
 
+def fsm_inputs(inputs, rows):
+    """The signals an FSM's inputs must carry for this table: those named, and a constant 1
+    if the layout needs a jump row. Config.fsm and host/place.py both ask here, so the placer
+    numbers the units for the inputs that will really be used."""
+    return list(inputs) + ["1"] * (fsm_table(rows)[1] and "1" not in inputs)
+
+
 ROWS = 0x400  # FSM f's row r: its high byte at ROWS + 0x80 f + 2 r, its low byte after it
 RUN = 0x328   # bit f: FSM f runs
 
@@ -308,8 +315,7 @@ class Config:
         Signals are named as in inputs; outputs is a 4-bit number, bit k = fsm<f>.<k>.
         The first state is where it starts. An FSM has 8 inputs and 64 rows; fsm_table says
         when a table needs more rows than it has states, and one input for a constant 1."""
-        table, one = fsm_table(rows)
-        inputs = list(inputs) + ["1"] * (one and "1" not in inputs)
+        table, inputs = fsm_table(rows)[0], fsm_inputs(inputs, rows)
         if len(inputs) > 8 or len(table) > 64:
             raise ValueError(f"FSM {f} has 8 inputs and 64 rows; this table needs {len(inputs)} and {len(table)}")
         sel = 0x240 + 0x80 * f if f < 2 else 0x270 + 0x80 * (f - 2) if f < 4 else 0x320

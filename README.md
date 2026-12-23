@@ -26,6 +26,8 @@ UART, an SPI controller, an I2C controller, or several at once. No instructions 
 | `test/bridge_config.py` | example: UART to SPI adapter, both ways, with no host after setup |
 | `test/can_config.py` | example: CAN data frames out, with bit stuffing and CRC |
 | `test/can_listen_config.py` | example: CAN listener; fits on the chip next to the sender |
+| `test/can_ack_config.py` | example: CAN receiver that finds the end of a frame, checks the CRC and acknowledges; an FSM of 40 states |
+| `test/can_arb_config.py` | example: CAN sender that waits for a free bus and gives way to another sender |
 | `test/dmx_config.py` | example: DMX512 stage lighting out |
 | `test/ps2_config.py` | example: PS/2 keyboard in |
 | `test/nec_config.py` | example: NEC infrared remote control out |
@@ -86,6 +88,8 @@ What each protocol uses, out of the number on the chip (`python3 host/usage.py`)
 | NEC infrared out | 1 | 4 | 6 | 1 | 1 | 8 | - |
 | CAN frames out | 1 | 4 | 7 | 1 | 1 | 4 | 1 |
 | CAN listener | 1 | 3 | 6 | 1 | 1 | 4 | - |
+| CAN receiver that acknowledges | 2 | 4 | 9 | 1 | 1 | 40 | 1 |
+| CAN sender that waits and gives way | 2 | 6 | 12 | 1 | 1 | 7 | 1 |
 | DShot600 to a motor controller | 1 | 2 | 4 | 1 | 1 | 4 | - |
 | Wiegand card reader in | 2 | 3 | 5 | 1 | - | - | - |
 | DHT22 / DHT11 sensor | 1 | 4 | 4 | 1 | - | - | - |
@@ -113,8 +117,10 @@ What each protocol uses, out of the number on the chip (`python3 host/usage.py`)
 
 Pins are 8 both ways, 6 out only and 4 in only. The units sit in two equal halves and a smaller
 third block, which borrows its pins from the halves, and a protocol has to fit in one of the
-three. Any two of the 35 single protocols fit at once. Of 150 random sets each, 96% of the
-sets of three fit, 81% of the sets of four and 33% of the sets of five. There are 5 SHRs, and
+three. Of the 666 pairs of the 37 single protocols, all fit at once but three: CAN frames out,
+the CAN receiver that acknowledges and the CAN sender that gives way each need the one CRC unit.
+Of 150 random sets each, 96% of the sets of three fit, 72% of the sets of four and 20% of the
+sets of five. There are 5 SHRs, and
 JTAG, SWD, MDIO, LIN and the two-wire player need two each; Ethernet and the I2C target fill all
 12 GLUEs of a half (`python3 test/protocols.py`).
 
@@ -124,15 +130,24 @@ All of these run in simulation; none has been tried on a real device yet.
 
 42 protocols: 10 before the chip design was frozen at `88aff10` and 32 after it (17 with settings of their own, 15 worked out by the host).
 `python3 host/frozen.py` works this out from git and lists every protocol with the commit that
-added it. The freeze is `88aff10`. One thing was added to the chip after it, for no protocol in
-particular: a comparator on each SHR (below). None of the 42 uses it, and their settings did not
-change. The waves come from the host: the chip plays and records them with
+added it. The freeze is `88aff10`. Two things changed on the chip after it, for no protocol in
+particular: a comparator on each SHR, and the FSM tables moved into memory blocks (both below).
+None of the 42 uses the comparator, and no settings file changed. For the 13 protocols with an
+FSM, the host library now writes the same table in the new row format. One settings file changed later, to mend a
+fault: the CAN listener lost a frame when its bit timer ticked in the very clock a start bit arrived. The waves come from the host: the chip plays and records them with
 exact timing but knows nothing of the protocol.
 
 Each SHR compares its 8 bits with a value under a mask, both set by the host, and offers the
 result to the FSMs and GLUEs of its block as `match`. An FSM row can wait for a byte and
 branch on it, which lets the chip answer to an address or drop bytes meant for others without
 the host. `test/match_config.py` is the example.
+
+Each FSM keeps its table in a 64x16 memory block of the kit instead of in registers: 64 rows
+for each of the five FSMs, 320 in all, where there were 56. A row waits for one input, then
+goes to a row of its choice if a second input is 1, else to the row below it. The host loads a
+table with command `0x7L` and then sets the FSM's run bit; reset does not clear the tables.
+The longest table so far, the CAN receiver that acknowledges, has 40 states and takes 44 rows;
+the FSMs before the blocks held 16 states.
 
 Not done yet: I2C controller repeated start and clock stretching.
 
@@ -147,7 +162,7 @@ Protocols that other chips of this kind offer, or that people ask for, and why t
 | 100 Mbit/s Ethernet, USB high speed, HDMI, RMII | faster than a 60 MHz chip can go |
 | QSPI, SD cards in 4-bit mode, LPC, parallel buses | an SHR handles one wire, and 4 or 8 of them would have to run in step |
 | CAN FD | its checksums have 17 and 21 bits, the CRC has 16; the rate also changes inside a frame |
-| CAN, as a full node | sending and listening work, but nothing sends the acknowledge or gives way to another sender |
+| CAN, as a full node | the parts work one at a time: a receiver that acknowledges, and a sender that waits for a free bus and gives way. Both need the one CRC unit, so not at once. No error frames; a frame that gave way is sent again by the host; only 11-bit identifiers are acknowledged |
 | ARINC 429 and MIL-STD-1553 in | sending works; receiving two wires at once has not been worked out |
 | S/PDIF | 48 kHz needs 9.77 clocks per cell, and a CNT only counts whole clocks |
 | I3C | the change from open drain to push-pull inside a frame has not been tried |
