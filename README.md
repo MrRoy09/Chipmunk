@@ -13,7 +13,8 @@ UART, an SPI controller, an I2C controller, or several at once. No instructions 
 | path | what |
 | --- | --- |
 | `src/cnt.sv` `shr.sv` `pin.sv` `glue.sv` `fifo.sv` `fsm_ram.sv` `crc.sv` | the units |
-| `src/fabric.sv` | all units, the crossbar, the register map |
+| `src/block.sv` | a block of units, the wires between them and its registers; the chip has three |
+| `src/fabric.sv` | the three blocks, the wires and FIFO links between them, the CRC, the register map |
 | `src/host_port.sv` | host SPI port and its commands |
 | `src/tt_um_mrroy09_chipmunk.sv` | Tiny Tapeout top level |
 | `host/chipmunk.py` | named connections and formulas to register writes |
@@ -69,11 +70,11 @@ make formal        # bounded proof of uart_tx (docker: hdlc/formal:all)
 make area          # logic loop check, cells and area (docker: hdlc/yosys)
 ```
 
-Current size after place and route: 568,500 um^2 of cells and 76,200 um^2 for the five memory blocks that hold the FSM tables; the layout fills 53% of the 8x4 tiles.
+Current size after place and route: 665,600 um^2 of cells and 76,200 um^2 for the five memory blocks that hold the FSM tables; the layout fills 61% of the 8x4 tiles.
 
 What each protocol uses, out of the number on the chip (`python3 host/usage.py`):
 
-| Protocol | Pins (18) | CNT (16) | GLUE (32) | SHR (5) | FSM (5) | FSM states (320 rows) | CRC (1) |
+| Protocol | Pins (20) | CNT (18) | GLUE (36) | SHR (6) | FSM (5) | FSM states (320 rows) | CRC (1) |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | UART send | 1 | 1 | - | 1 | - | - | - |
 | UART receive | 1 | 2 | 3 | 1 | - | - | - |
@@ -115,14 +116,17 @@ What each protocol uses, out of the number on the chip (`python3 host/usage.py`)
 | Two-wire wave player: TM1637, ARINC 429, MIL-STD-1553 out | 2 | 2 | 3 | 2 | - | - | - |
 | UART to SPI bridge, both ways | 6 | 6 | 12 | 3 | - | - | - |
 
-Pins are 8 both ways, 6 out only and 4 in only. The units sit in two equal halves and a smaller
-third block, which borrows its pins from the halves, and a protocol has to fit in one of the
-three. Of the 666 pairs of the 37 single protocols, all fit at once but three: CAN frames out,
+Pins are 8 both ways, 7 out only and 5 in only. The units sit in three blocks, each with 6 CNTs,
+12 GLUEs and 2 SHRs; only the FSMs (2, 2, 1) and the pins (8, 7, 5) differ. A protocol has to fit
+in one block. Three CROSS wires from each block, and a link from any RX FIFO to any TX FIFO,
+connect protocols in different blocks.
+
+Of the 666 pairs of the 37 single protocols, all fit at once but three: CAN frames out,
 the CAN receiver that acknowledges and the CAN sender that gives way each need the one CRC unit.
-Of 150 random sets each, 96% of the sets of three fit, 72% of the sets of four and 20% of the
-sets of five. There are 5 SHRs, and
-JTAG, SWD, MDIO, LIN and the two-wire player need two each; Ethernet and the I2C target fill all
-12 GLUEs of a half (`python3 test/protocols.py`).
+Of 150 random sets each, 99% of the sets of three fit, 89% of the sets of four and 56% of the
+sets of five. JTAG, SWD, MDIO, LIN and the two-wire player need two of the 6 SHRs each; Ethernet,
+the I2C target and the CAN sender that gives way fill all 12 GLUEs of a block
+(`python3 test/protocols.py`).
 
 All of these run in simulation; none has been tried on a real device yet.
 
@@ -130,10 +134,11 @@ All of these run in simulation; none has been tried on a real device yet.
 
 42 protocols: 10 before the chip design was frozen at `88aff10` and 32 after it (17 with settings of their own, 15 worked out by the host).
 `python3 host/frozen.py` works this out from git and lists every protocol with the commit that
-added it. The freeze is `88aff10`. Two things changed on the chip after it, for no protocol in
-particular: a comparator on each SHR, and the FSM tables moved into memory blocks (both below).
-None of the 42 uses the comparator, and no settings file changed. For the 13 protocols with an
-FSM, the host library now writes the same table in the new row format. One settings file changed later, to mend a
+added it. The freeze is `88aff10`. Three things changed on the chip after it, for no protocol in
+particular: a comparator on each SHR, the FSM tables moved into memory blocks (both below), and
+the units now sit in three equal blocks instead of two halves and a smaller third one. None of the
+42 needs any of these. The last change gave many units and pins another number, so most settings
+files changed with it, but no protocol needed another unit or another formula. One settings file changed to mend a
 fault: the CAN listener lost a frame when its bit timer ticked in the very clock a start bit arrived. The waves come from the host: the chip plays and records them with
 exact timing but knows nothing of the protocol.
 
@@ -145,7 +150,7 @@ the host. `test/match_config.py` is the example.
 Each FSM keeps its table in a 64x16 memory block of the kit instead of in registers: 64 rows
 for each of the five FSMs, 320 in all, where there were 56. A row waits for one input, then
 goes to a row of its choice if a second input is 1, else to the row below it. The host loads a
-table with command `0x7L` and then sets the FSM's run bit; reset does not clear the tables.
+table like any other registers, while the FSM's block stands still; reset does not clear the tables.
 The longest table so far, the CAN receiver that acknowledges, has 40 states and takes 44 rows;
 the FSMs before the blocks held 16 states.
 

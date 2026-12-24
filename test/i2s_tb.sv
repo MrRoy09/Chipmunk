@@ -11,11 +11,11 @@ module i2s_tb;
   reg cfg_we = 0;
   reg [10:0] cfg_addr = 0;
   reg [7:0] cfg_data = 0, tx_data = 0;
-  reg [4:0] go = 0, tx_push = 0, tx_clear = 0, rx_pop = 0, rx_clear = 0;
-  wire [4:0] tx_empty, tx_full, rx_empty, rx_full;
-  wire [39:0] rx_data;
+  reg [5:0] go = 0, tx_push = 0, tx_clear = 0, rx_pop = 0, rx_clear = 0;
+  wire [5:0] tx_empty, tx_full, rx_empty, rx_full;
+  wire [47:0] rx_data;
   wire [7:0] pad_out, pad_oe;
-  fabric dut (.*, .only_in(4'hF), .only_out(), .pad_in(8'hFF));
+  fabric dut (.*, .rx_overflow(), .only_in(5'h1F), .only_out(), .pad_in(8'hFF));
 
   reg [18:0] word;
   reg [1023:0] path;
@@ -38,7 +38,7 @@ module i2s_tb;
   task send(input [7:0] v);
     begin
       while (tx_full[0]) @(negedge clk);
-      tx_data = v; tx_push = 4'b0001;
+      tx_data = v; tx_push = 6'b000001;
       @(negedge clk) tx_push = 0;
     end
   endtask
@@ -82,7 +82,7 @@ module i2s_tb;
       nbits = 0; nheard = 0; bad_ws = 0; ws_was = 0; t_rise = 0;
       for (j = 0; j < n && j < 4; j = j + 1) begin send(sent[j][15:8]); send(sent[j][7:0]); end
       on = 1;
-      go = 4'b0001;
+      go = 6'b000001;
       @(negedge clk) go = 0;
       for (j = 4; j < n; j = j + 1) begin send(sent[j][15:8]); send(sent[j][7:0]); end
       while (!tx_empty[0]) @(negedge clk);

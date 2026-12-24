@@ -11,10 +11,10 @@ module place_tb;
   reg cfg_we = 0;
   reg [10:0] cfg_addr = 0;
   reg [7:0] cfg_data = 0;
-  wire [4:0] tx_empty, rx_empty;
-  fabric dut (.clk, .rst_n, .cfg_we, .cfg_addr, .cfg_data, .go(5'h0), .tx_data(8'h00), .tx_push(5'h0),
-              .tx_clear(5'h0), .tx_empty, .tx_full(), .rx_data(), .rx_pop(5'h0), .rx_clear(5'h0),
-              .rx_empty, .rx_full(), .pad_in(8'hFF), .pad_out(), .pad_oe(), .only_out(), .only_in(4'hF));
+  wire [5:0] tx_empty, rx_empty;
+  fabric dut (.clk, .rst_n, .cfg_we, .cfg_addr, .cfg_data, .go(6'h0), .tx_data(8'h00), .tx_push(6'h0),
+              .tx_clear(6'h0), .tx_empty, .tx_full(), .rx_data(), .rx_pop(6'h0), .rx_clear(6'h0),
+              .rx_empty, .rx_full(), .pad_in(8'hFF), .pad_out(), .pad_oe(), .only_out(), .only_in(5'h1F));
 
   reg [18:0] word;
   reg [1023:0] path;
@@ -28,7 +28,7 @@ module place_tb;
     while ($fscanf(fd, "%h\n", word) == 1) begin
       if (word == 19'h3FFFF) begin
         repeat (3000) @(negedge clk);
-        if (tx_empty !== 5'h1F || rx_empty !== 5'h1F)
+        if (tx_empty !== 6'h3F || rx_empty !== 6'h3F)
           $fatal(1, "set %0d: setting up left junk, rx_empty %b", sets, rx_empty);
         sets = sets + 1;
         rst_n = 0;

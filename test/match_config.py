@@ -26,12 +26,12 @@ def listener(value, mask=0xFF):
     c.glue(10, lambda done, match: done & match, "glue7", "match1")
     c.shr(1, lsb_first=1, shift="cnt2", din="in0.level", push="glue10", match=value, mask=mask)
     # The same decision in an FSM: one row waits for a byte and checks it.
-    c.fsm(2, ["glue7", "match1"], {
+    c.fsm(0, ["glue7", "match1"], {
         "other": ("glue7", "match1", "mine", "other", 0),
         "mine":  ("glue7", "match1", "mine", "other", 1),
     })
     c.pin(0, out="glue10", oe=1)
-    c.pin(1, out="fsm2.0", oe=1)
+    c.pin(1, out="fsm0.0", oe=1)
     return c
 
 

@@ -13,22 +13,21 @@ module fabric_tb;
   reg cfg_we = 0;
   reg [10:0] cfg_addr = 0;
   reg [7:0] cfg_data = 0, tx_data = 0;
-  reg [4:0] go = 0, tx_push = 0, tx_clear = 0, rx_pop = 0, rx_clear = 0;
-  wire [4:0] tx_empty, tx_full, rx_empty, rx_full;
-  wire [39:0] rx_data;
+  reg [5:0] go = 0, tx_push = 0, tx_clear = 0, rx_pop = 0, rx_clear = 0;
+  wire [5:0] tx_empty, tx_full, rx_empty, rx_full;
+  wire [47:0] rx_data;
   wire [7:0] pad_out, pad_oe;
 
   reg rx = 1;  // the UART talker
+  reg miso = 1'bz;
   tri1 [7:0] w;
   for (genvar p = 0; p < 8; p++) begin : g_pad
     assign w[p] = pad_oe[p] ? pad_out[p] : 1'bz;
   end
-  fabric dut (.*, .only_in({3'b111, rx}), .only_out(), .pad_in(w));
+  fabric dut (.*, .rx_overflow(), .only_in({3'b111, miso, rx}), .only_out(), .pad_in(w));
 
-  // ---- SPI sensor: pins 0 SCK, 1 MOSI, 2 MISO, 3 CS ----
-  wire sck = w[0], mosi = w[1], cs = w[3];
-  reg miso = 1'bz;
-  assign w[2] = miso;
+  // ---- SPI sensor: pins 0 SCK, 1 MOSI, 2 CS, IN 1 MISO ----
+  wire sck = w[0], mosi = w[1], cs = w[2];
   reg [63:0] spi_send, spi_reply = 0, spi_heard;
   integer spi_bits = 0, spi_done = 0;
   always @(negedge cs) begin
@@ -68,14 +67,14 @@ module fabric_tb;
     end
   end
 
-  // ---- UART listener on pin 6 ----
+  // ---- UART listener on pin 3 ----
   reg [7:0] heard;
   integer nheard = 0, b;
   reg listening = 0;
-  always @(negedge w[6]) if (listening) begin
-    #(BIT / 2) if (w[6] !== 1'b0) $fatal(1, "uart send: bad start bit");
-    for (b = 0; b < 8; b = b + 1) #BIT heard[b] = w[6];
-    #BIT if (w[6] !== 1'b1) $fatal(1, "uart send: bad stop bit");
+  always @(negedge w[3]) if (listening) begin
+    #(BIT / 2) if (w[3] !== 1'b0) $fatal(1, "uart send: bad start bit");
+    for (b = 0; b < 8; b = b + 1) #BIT heard[b] = w[3];
+    #BIT if (w[3] !== 1'b1) $fatal(1, "uart send: bad stop bit");
     nheard = nheard + 1;
   end
 
@@ -99,7 +98,7 @@ module fabric_tb;
   // ---- host ----
   task push(input integer lane, input [7:0] v);
     begin
-      tx_data = v; tx_push = 4'd1 << lane;
+      tx_data = v; tx_push = 6'd1 << lane;
       @(negedge clk) tx_push = 0;
     end
   endtask
@@ -107,7 +106,7 @@ module fabric_tb;
     begin
       if (rx_empty[lane] || rx_data[8*lane+:8] !== v)
         $fatal(1, "lane %0d: read %h (empty=%b), want %h", lane, rx_data[8*lane+:8], rx_empty[lane], v);
-      rx_pop = 4'd1 << lane;
+      rx_pop = 6'd1 << lane;
       @(negedge clk) rx_pop = 0;
     end
   endtask
@@ -132,8 +131,8 @@ module fabric_tb;
     end
     cfg_we = 0;
     repeat (200) @(negedge clk);
-    if (spi_done != 0 || stops != 0 || cs !== 1'b1 || w[6] !== 1'b1) 
-      $fatal(1, "not quiet after setup: spi_done=%0d stops=%0d cs=%b tx=%b", spi_done, stops, cs, w[6]);
+    if (spi_done != 0 || stops != 0 || cs !== 1'b1 || w[3] !== 1'b1) 
+      $fatal(1, "not quiet after setup: spi_done=%0d stops=%0d cs=%b tx=%b", spi_done, stops, cs, w[3]);
     listening = 1;
 
     for (r = 0; r < 24; r = r + 1) begin
@@ -145,7 +144,7 @@ module fabric_tb;
       for (j = 1; j < ni; j = j + 1) i2c_msg[j] = 8'($urandom);
       for (j = 0; j < ni; j = j + 1) push(2, i2c_msg[j]);
       push(3, uart_msg);
-      go = 4'b1101;  // SPI, I2C and UART send start on the same clock
+      go = 6'b001101;  // SPI, I2C and UART send start on the same clock
       @(negedge clk) go = 0;
       repeat (6500) begin
         @(negedge clk);

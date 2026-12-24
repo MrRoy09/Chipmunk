@@ -28,7 +28,7 @@ c.fsm(0, ["go0", "cnt1"], {
 c.glue(0, lambda tick, e, may: tick & (1 ^ e) & may, "cnt1", "txempty0", "fsm0.1")   # load
 c.glue(1, lambda d, low: d & (1 ^ low), "shr0", "fsm0.0")                            # the wire
 c.shr(0, lsb_first=1, start_bit=1, load="glue0", shift="cnt0", din=1)
-c.pin(0, out="glue1", oe=1)
+c.pin(0, out="glue1", oe=1, idle_high=1)
 
 if __name__ == "__main__":
     for addr, byte in c.writes():

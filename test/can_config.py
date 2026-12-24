@@ -18,7 +18,7 @@ import pathlib
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent.parent / "host"))
-from chipmunk import Config  # noqa: E402
+from chipmunk import Config, address  # noqa: E402
 
 BIT = 60  # clocks
 
@@ -40,7 +40,7 @@ def frame_length(count, cnt=2):
     """Register writes for a frame with count data bytes. CNT 2 (or cnt, if placed) counts the frame's bits
     up to the CRC, then restarts 15 short of its period for the CRC itself."""
     last = 19 + 8 * count - 1
-    a = 8 * cnt
+    a = address("cnt", cnt)
     return [(a, last & 0xFF), (a + 1, last >> 8), (a + 2, last - 14), (a + 3, 0)]
 
 
@@ -57,18 +57,18 @@ c.fsm(0, ["go0", "cnt2", "cnt0"], {
     "tail": ("cnt0", "idle", 0b010),
 })
 c.glue(0, lambda tick, stuff, on: tick & (1 ^ stuff) & on, "cnt0", "cnt1", "fsm0.0")   # a real bit starts
-c.glue(1, lambda tick, stuff, d, y: ((1 ^ y) if stuff else d) if tick else y,
-       "cnt0", "cnt1", "crc", "glue1")                                                 # the wire
-c.glue(2, lambda tick, wire, y: wire if tick else y, "cnt0", "glue1", "glue2")         # the bit before
+c.glue(7, lambda tick, stuff, d, y: ((1 ^ y) if stuff else d) if tick else y,
+       "cnt0", "cnt1", "crc", "glue7")                                                 # the wire
+c.glue(2, lambda tick, wire, y: wire if tick else y, "cnt0", "glue7", "glue2")         # the bit before
 c.glue(3, lambda new, wire, before, free: new & (wire ^ before) | (1 ^ free),
-       "glue0", "glue1", "glue2", "fsm0.1")                                            # the run starts again
+       "glue0", "glue7", "glue2", "fsm0.1")                                            # the run starts again
 c.glue(4, lambda go, done, e: go | done & (1 ^ e), "go0", "cnt3", "txempty0")          # load
 c.glue(5, lambda done, crc: done & (1 ^ crc), "cnt2", "fsm0.2")                        # now count the CRC
 c.shr(0, load="glue4", shift="glue0", din=1)
 c.crc(0x4599, 15, clear="go0", en="glue0", send="fsm0.2", din="shr0")
 # The wire GLUE starts at 0, which would be dominant: keep off the bus until it has gone high.
 c.glue(6, lambda tick, y: tick | y, "cnt0", "glue6")
-c.pin(0, out="glue1", oe="glue6")
+c.pin(0, out="glue7", oe="glue6")
 
 if __name__ == "__main__":
     for addr, byte in c.writes():

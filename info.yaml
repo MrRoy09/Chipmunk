@@ -23,6 +23,7 @@ project:
     - "fsm_ram.sv"
     - "ram_box.v"
     - "crc.sv"
+    - "block.sv"
     - "fabric.sv"
     - "host_port.sv"
     - "tt_um_mrroy09_chipmunk.sv"
@@ -35,7 +36,7 @@ pinout:
   ui[4]: "IN1"
   ui[5]: "IN2"
   ui[6]: "IN3"
-  ui[7]: ""
+  ui[7]: "IN4"
 
   uo[0]: "HOST_MISO"
   uo[1]: "OUT0"
@@ -44,7 +45,7 @@ pinout:
   uo[4]: "OUT3"
   uo[5]: "OUT4"
   uo[6]: "OUT5"
-  uo[7]: ""
+  uo[7]: "OUT6"
 
   uio[0]: "PIN0"
   uio[1]: "PIN1"

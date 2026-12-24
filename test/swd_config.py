@@ -62,8 +62,8 @@ def two_wire(half, lsb_first):
     c = Config()
     c.cnt(0, period=half - 1, start="go0", en="glue2")
     c.cnt(3, period=7, start="go0", en="glue1")
-    c.glue(0, lambda tick, clk: clk ^ tick, "cnt0", "glue0")                            # the clock
-    c.glue(1, lambda tick, clk: tick & clk, "cnt0", "glue0")                            # shift
+    c.glue(10, lambda tick, clk: clk ^ tick, "cnt0", "glue10")                            # the clock
+    c.glue(1, lambda tick, clk: tick & clk, "cnt0", "glue10")                            # shift
     c.glue(5, lambda a, b: a | b, "txempty0", "txempty1")                               # a queue is empty
     c.glue(2, lambda y, go, done, e: (1 ^ e) if go | done else y, "glue2", "go0", "cnt3", "glue5")  # busy
     c.glue(3, lambda go, done, e: (go | done) & (1 ^ e), "go0", "cnt3", "glue5")        # load both
@@ -71,10 +71,10 @@ def two_wire(half, lsb_first):
     c.glue(6, lambda d: d, "shr0")                                                      # data
     c.glue(7, lambda d: d, "shr1")                                                      # drive
     c.glue(11, lambda tick, clk, wire, y: wire if tick & (1 ^ clk) else y,
-           "cnt0", "glue0", "pin1.level", "glue11")                                      # the wire at the rising clock
+           "cnt0", "glue10", "pin1.level", "glue11")                                      # the wire at the rising clock
     c.shr(0, lsb_first=lsb_first, load="glue3", shift="glue1", din="glue11", push="glue4")
     c.shr(1, lsb_first=lsb_first, load="glue3", shift="glue1")
-    c.pin(0, out="glue0", oe=1)
+    c.pin(0, out="glue10", oe=1)
     c.pin(1, out="glue6", oe="glue7")
     return c
 

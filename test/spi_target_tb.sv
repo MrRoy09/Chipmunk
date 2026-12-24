@@ -11,12 +11,12 @@ module spi_target_tb;
   reg cfg_we = 0;
   reg [10:0] cfg_addr = 0;
   reg [7:0] cfg_data = 0, tx_data = 0;
-  reg [4:0] go = 0, tx_push = 0, tx_clear = 0, rx_pop = 0, rx_clear = 0;
-  wire [4:0] tx_empty, tx_full, rx_empty, rx_full;
-  wire [39:0] rx_data;
+  reg [5:0] go = 0, tx_push = 0, tx_clear = 0, rx_pop = 0, rx_clear = 0;
+  wire [5:0] tx_empty, tx_full, rx_empty, rx_full;
+  wire [47:0] rx_data;
   wire [7:0] pad_out, pad_oe;
   reg cs = 1, sck = 0, mosi = 0;
-  fabric dut (.*, .only_in(4'hF), .only_out(), .pad_in({4'hF, cs, 1'b1, mosi, sck}));
+  fabric dut (.*, .rx_overflow(), .only_in({4'hF, cs}), .only_out(), .pad_in({6'h3F, mosi, sck}));
 
   reg [18:0] word;
   reg [1023:0] path;
@@ -39,7 +39,7 @@ module spi_target_tb;
   task send(input [7:0] v);
     begin
       while (tx_full[0]) @(negedge clk);
-      tx_data = v; tx_push = 4'b0001;
+      tx_data = v; tx_push = 6'b000001;
       @(negedge clk) tx_push = 0;
     end
   endtask
@@ -100,7 +100,7 @@ module spi_target_tb;
       for (j = 0; j < n; j = j + 1) begin
         if (rx_empty[0] || rx_data[7:0] !== sent[j])
           $fatal(1, "round %0d byte %0d at %0.0f ns: chip got %h (empty=%b), want %h", r, j, half, rx_data[7:0], rx_empty[0], sent[j]);
-        rx_pop = 4'b0001;
+        rx_pop = 6'b000001;
         @(negedge clk) rx_pop = 0;
       end
       if (!rx_empty[0] || !tx_empty[0]) $fatal(1, "round %0d: bytes left over", r);

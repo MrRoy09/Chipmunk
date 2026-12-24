@@ -17,7 +17,7 @@ module wiegand_tb;
     for (r = 0; r < 9; r = r + 1) begin
       case (r % 5) 0: n = 26; 1: n = 34; 2: n = 37; 3: n = 32; default: n = 8 + $urandom_range(55); endcase
       v = r == 5 ? 64'd0 : r == 6 ? '1 : {$urandom, $urandom};
-      if (r == 1) begin set(10'h30, 8'h5F); set(10'h31, 8'h09); end  // CNT 6: 40 us instead of 1 ms
+      if (r == 1) begin set(11'h100, 8'h5F); set(11'h101, 8'h09); end  // CNT 6: 40 us instead of 1 ms
       width = r == 0 ? 50000 : 1000 + $urandom_range(4000);
       gap = r == 0 ? 250000 : 10000 + $urandom_range(80000);
       for (i = n - 1; i >= 0; i = i - 1) begin

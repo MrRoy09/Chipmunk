@@ -36,7 +36,7 @@ c.glue(8, lambda y, go, done, e: (1 ^ e) if go | done else y, "glue8", "go0", "c
 c.glue(1, lambda go, done, e: (go | done) & (1 ^ e), "go0", "cnt1", "txempty0")                    # load
 c.shr(0, lsb_first=1, start_bit=1, load="glue1", shift="cnt0", din=1)
 c.glue(2, lambda y: y, "glue8")                                          # the enable, in step with the data
-c.pin(0, out="shr0", oe=1)
+c.pin(0, out="shr0", oe=1, idle_high=1)
 c.pin(1, out="glue2", oe=1)
 
 if __name__ == "__main__":

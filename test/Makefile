@@ -3,7 +3,7 @@ SIM ?= icarus
 FST ?= -fst
 TOPLEVEL_LANG ?= verilog
 SRC_DIR = $(CURDIR)/../src
-PROJECT_SOURCES = cnt.sv shr.sv pin.sv glue.sv fifo.sv fsm_ram.sv crc.sv fabric.sv host_port.sv tt_um_mrroy09_chipmunk.sv
+PROJECT_SOURCES = cnt.sv shr.sv pin.sv glue.sv fifo.sv fsm_ram.sv crc.sv block.sv fabric.sv host_port.sv tt_um_mrroy09_chipmunk.sv
 
 ifneq ($(GATES),yes)
 SIM_BUILD        = sim_build/rtl

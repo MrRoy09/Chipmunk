@@ -6,7 +6,7 @@
 module nec_listen_tb;
   reg ir = 1;
   wire [7:0] pads = 8'hFF;
-  `define INS {3'b111, ir}
+  `define INS {4'hF, ir}
   `include "bench.svh"
   localparam realtime US = 25;
 
@@ -29,7 +29,7 @@ module nec_listen_tb;
   integer r, i;
   initial begin
     setup;
-    if (dut.g_cnt[0].u.period !== 16'd53999 || dut.g_cnt[2].u.period !== 16'd59999) $fatal(1, "wrong times");
+    if (dut.g_block[0].u.g_cnt[0].u.period !== 16'd53999 || dut.g_block[0].u.g_cnt[2].u.period !== 16'd59999) $fatal(1, "wrong times");
     set(10'd0, 8'h45); set(10'd1, 8'h05);    // CNT 0: 1350 clocks
     set(10'd16, 8'hDB); set(10'd17, 8'h05);  // CNT 2: 1500 clocks
     #1200000 if (!rx_empty[0]) $fatal(1, "not quiet after setup");

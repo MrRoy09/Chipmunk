@@ -29,17 +29,17 @@ c = Config()
 c.cnt(0, period=T - 1, en=1)
 c.cnt(1, period=7, en="glue0")  # 8 bits
 # FSM outputs: 0 the bit ends here, 1 it ends here if it is a 1, 2 the wire
-c.fsm(2, ["cnt0", "glue1"], {
+c.fsm(0, ["cnt0", "glue1"], {
     "one way":   ("cnt0", "glue1", "other way", "more", 0b100),
     "more":      ("cnt0", "other way", 0b100),
     "other way": ("cnt0", "glue1", "one way", "rest", 0b010),
     "rest":      ("cnt0", "one way", 0b001),
 })
-c.glue(0, lambda tick, maybe, bit, end: tick & (maybe & bit | end), "cnt0", "fsm2.1", "shr0", "fsm2.0")  # shift
+c.glue(0, lambda tick, maybe, bit, end: tick & (maybe & bit | end), "cnt0", "fsm0.1", "shr0", "fsm0.0")  # shift
 c.glue(1, lambda d: d, "shr0")                                       # the bit, for the FSM
 c.glue(2, lambda done, e: done & (1 ^ e), "cnt1", "txempty0")        # load
 c.shr(0, load="glue2", shift="glue0", din=1)
-c.pin(0, out="fsm2.2", oe=1)
+c.pin(0, out="fsm0.2", oe=1)
 
 if __name__ == "__main__":
     for addr, byte in c.writes():

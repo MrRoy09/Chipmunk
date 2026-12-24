@@ -28,14 +28,14 @@ module can_arb_tb;
   reg cfg_we = 0, line = 1;
   reg [10:0] cfg_addr = 0;
   reg [7:0] cfg_data = 0, tx_data = 0;
-  reg [4:0] go = 0, tx_push = 0, rx_pop = 0;
-  wire [4:0] tx_clear = 0, rx_clear = 0;
-  wire [4:0] tx_empty, tx_full, rx_empty, rx_full;
-  wire [39:0] rx_data;
+  reg [5:0] go = 0, tx_push = 0, rx_pop = 0;
+  wire [5:0] tx_clear = 0, rx_clear = 0;
+  wire [5:0] tx_empty, tx_full, rx_empty, rx_full;
+  wire [47:0] rx_data;
   wire [7:0] pad_out, pad_oe;
   wire pull = pad_oe[0] && !pad_out[0];
   wire bus = line && !pull;
-  fabric dut (.*, .only_in(4'hF), .only_out(), .pad_in({6'h3F, bus, 1'b1}));
+  fabric dut (.*, .rx_overflow(), .only_in(5'h1F), .only_out(), .pad_in({6'h3F, bus, 1'b1}));
 
   integer r = 0;
   reg forbid = 1;  // the chip has no business on the bus now
@@ -50,8 +50,8 @@ module can_arb_tb;
   reg [7:0] txq[16];
   always @(negedge clk) begin
     rx_pop = 0; tx_push = 0;
-    if (!rx_empty[0]) begin nrx = nrx + 1; rx_pop = 5'b00001; end
-    if (pushed < total && !tx_full[0]) begin tx_data = txq[pushed]; tx_push = 5'b00001; pushed = pushed + 1; end
+    if (!rx_empty[0]) begin nrx = nrx + 1; rx_pop = 6'b000001; end
+    if (pushed < total && !tx_full[0]) begin tx_data = txq[pushed]; tx_push = 6'b000001; pushed = pushed + 1; end
   end
   task set(input [10:0] a, input [7:0] b);
     begin cfg_addr = a; cfg_data = b; cfg_we = 1; @(negedge clk) cfg_we = 0; end
@@ -92,7 +92,7 @@ module can_arb_tb;
         for (int q = 0; q < 8; q = q + 1) txq[b][7-q] = 8 * b + q < len ? f[8*b+q] : 1'b1;
       pushed = 0; total = (len + 7) / 8;
       repeat (6) @(negedge clk);
-      go = 5'b00001;
+      go = 6'b000001;
       @(negedge clk) go = 0;
     end
   endtask

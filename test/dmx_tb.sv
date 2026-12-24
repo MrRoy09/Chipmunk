@@ -11,12 +11,12 @@ module dmx_tb;
   reg cfg_we = 0;
   reg [10:0] cfg_addr = 0;
   reg [7:0] cfg_data = 0, tx_data = 0;
-  reg [4:0] go = 0, tx_push = 0, rx_pop = 0;
-  wire [4:0] tx_clear = 0, rx_clear = 0;
-  wire [4:0] tx_empty, tx_full, rx_empty, rx_full;
-  wire [39:0] rx_data;
+  reg [5:0] go = 0, tx_push = 0, rx_pop = 0;
+  wire [5:0] tx_clear = 0, rx_clear = 0;
+  wire [5:0] tx_empty, tx_full, rx_empty, rx_full;
+  wire [47:0] rx_data;
   wire [7:0] pad_out, pad_oe;
-  fabric dut (.*, .only_in(4'hF), .only_out(), .pad_in(8'hFF));
+  fabric dut (.*, .rx_overflow(), .only_in(5'h1F), .only_out(), .pad_in(8'hFF));
   wire line = pad_oe[0] ? pad_out[0] : 1'b1;
 
   reg [18:0] word;
@@ -39,12 +39,12 @@ module dmx_tb;
     begin
       @(negedge clk);
       while (tx_full[0]) @(negedge clk);
-      tx_data = v; tx_push = 4'b0001;
+      tx_data = v; tx_push = 6'b000001;
       @(negedge clk) tx_push = 0;
     end
   endtask
   task pulse_go;
-    begin @(negedge clk) go = 4'b0001; @(negedge clk) go = 0; end
+    begin @(negedge clk) go = 6'b000001; @(negedge clk) go = 0; end
   endtask
 
   // ---- the receiver ----

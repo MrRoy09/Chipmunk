@@ -12,7 +12,7 @@ leaves too few bytes behind; when parse() finds nonsense, clear the FIFO and go 
 It never works out how long a frame is. Six equal bits cannot happen inside one, so
 they end it: six 1s are the normal end, six 0s an error.
 
-Everything is in half 1 of the chip, so can_config.py fits next to it: add(c).
+Everything is in block 1 of the chip, so can_config.py fits next to it: add(c).
 """
 import pathlib
 import sys
@@ -31,7 +31,7 @@ def add(c):
     c.cnt(8, period=7, start_value=5, start="glue16", en="glue12")
     # FSM outputs: 0 in a frame, 1 the run counter is free. It is held on a quiet bus, or a
     # start bit after five more 1s would be thrown away as a stuff bit.
-    c.fsm(1, ["glue15", "pin4.level", "pin4.fall", "cnt6"], {
+    c.fsm(2, ["glue15", "pin4.level", "pin4.fall", "cnt6"], {
         "hunt":  ("glue15", "pin4.level", "idle", "hunt", 0b10),  # joining a busy bus, or after an error
         "idle":  ("pin4.fall", "start", 0b00),
         # Still low, or only a glitch? The run counter is held here, so the start bit is the
@@ -41,12 +41,12 @@ def add(c):
         "start": ("cnt6", "pin4.level", "idle", "frame", 0b01),
         "frame": ("glue15", "pin4.level", "idle", "hunt", 0b11),
     })
-    c.glue(12, lambda tick, stuff, on: tick & (1 ^ stuff) & on, "cnt6", "cnt7", "fsm1.0")  # a real bit: shift
+    c.glue(12, lambda tick, stuff, on: tick & (1 ^ stuff) & on, "cnt6", "cnt7", "fsm2.0")  # a real bit: shift
     c.glue(18, lambda tick, wire, y: wire if tick else y, "cnt6", "pin4.level", "glue18")   # the bit before
     c.glue(14, lambda tick, wire, before, free: tick & (wire ^ before) | (1 ^ free),
-           "cnt6", "pin4.level", "glue18", "fsm1.1")                                       # the run starts again
+           "cnt6", "pin4.level", "glue18", "fsm2.1")                                       # the run starts again
     c.glue(15, lambda sixth, wire, before: sixth & (1 ^ wire ^ before), "cnt7", "pin4.level", "glue18")  # six equal bits
-    c.glue(16, lambda on: 1 ^ on, "fsm1.0")                                               # hold the byte counter
+    c.glue(16, lambda on: 1 ^ on, "fsm2.0")                                               # hold the byte counter
     c.glue(17, lambda done: done, "cnt8")                                                 # save
     c.shr(2, shift="glue12", din="pin4.level", push="glue17")
 

@@ -7,7 +7,7 @@ module lin_tb;
   reg other = 1;  // what the responder sends
   wire bus;
   wire [7:0] pads = 8'hFF;
-  `define INS {3'b111, bus}
+  `define INS {4'hF, bus}
   `include "bench.svh"
   assign bus = (!pad_oe[0] || pad_out[0]) && other;
   localparam realtime BIT = 3125 * CLK;

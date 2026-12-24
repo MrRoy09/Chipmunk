@@ -18,14 +18,14 @@ module can_ack_tb;
   reg [10:0] cfg_addr = 0;
   reg [7:0] cfg_data = 0;
   wire [7:0] tx_data = 0;
-  reg [4:0] rx_pop = 0, rx_clear = 0;
-  wire [4:0] go = 0, tx_push = 0, tx_clear = 0;
-  wire [4:0] tx_empty, tx_full, rx_empty, rx_full;
-  wire [39:0] rx_data;
+  reg [5:0] rx_pop = 0, rx_clear = 0;
+  wire [5:0] go = 0, tx_push = 0, tx_clear = 0;
+  wire [5:0] tx_empty, tx_full, rx_empty, rx_full;
+  wire [47:0] rx_data;
   wire [7:0] pad_out, pad_oe;
   wire pull = pad_oe[0] && !pad_out[0];
   wire bus = line && !pull;
-  fabric dut (.*, .only_in(4'hF), .only_out(), .pad_in({6'h3F, bus, bus}));
+  fabric dut (.*, .rx_overflow(), .only_in(5'h1F), .only_out(), .pad_in({6'h3F, bus, bus}));
   always @(negedge clk)
     if (pad_oe[7:1] != 0 || (pad_oe[0] && pad_out[0])) $fatal(1, "the chip drives something other than a 0 on pin0");
 
@@ -41,7 +41,7 @@ module can_ack_tb;
   always @(negedge clk) begin
     rx_pop = 0;
     if (!rx_empty[0] && rx_clear == 0) begin
-      heard[nheard] = rx_data[7:0]; nheard = nheard + 1; rx_pop = 5'b00001;
+      heard[nheard] = rx_data[7:0]; nheard = nheard + 1; rx_pop = 6'b000001;
     end
   end
 
@@ -167,7 +167,7 @@ module can_ack_tb;
         if (other) others = others + 1; else alone = alone + 1;
       end else begin
         if (npull != 0) $fatal(1, "frame %0d, kind %0d: the chip pulled the bus", r, kind);
-        rx_clear = 5'b00001; @(negedge clk) rx_clear = 0;  // what a host does with nonsense
+        rx_clear = 6'b000001; @(negedge clk) rx_clear = 0;  // what a host does with nonsense
       end
       nheard = 0; frames = frames + 1; by_kind[kind] = by_kind[kind] + 1;
     end
@@ -231,7 +231,7 @@ module can_ack_tb;
           repeat (6 + $urandom_range(6)) raw(0);
           repeat (11) raw(1);
           if (npull != 0) $fatal(1, "pulled the bus in a frame broken off after %0d bits", cut);
-          rx_clear = 5'b00001; @(negedge clk) rx_clear = 0;
+          rx_clear = 6'b000001; @(negedge clk) rx_clear = 0;
           nheard = 0; broken = broken + 1;
         end
         3, 4, 5: #($urandom_range(1000));     // any part of a bit later: the chip's bit timer is anywhere

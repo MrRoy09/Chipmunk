@@ -6,14 +6,14 @@
 module i2c_target_tb;
   reg scl = 1, sda = 1;
   wire bus;
-  wire [7:0] pads = {4'hF, bus, scl, 2'b11};
+  wire [7:0] pads = {5'h1F, bus, scl, 1'b1};
   `include "bench.svh"
-  assign bus = sda && !(pad_oe[3] && !pad_out[3]);
-  always @(posedge clk) if (pad_oe[3] && pad_out[3]) $fatal(1, "drove a 1");
+  assign bus = sda && !(pad_oe[2] && !pad_out[2]);
+  always @(posedge clk) if (pad_oe[2] && pad_out[2]) $fatal(1, "drove a 1");
   realtime fell = 0;
   always @(negedge scl) fell = $realtime;
-  always @(pad_oe[3]) if (rst_n && $time > 20000 && scl) $fatal(1, "changed SDA while SCL was high");
-  always @(pad_oe[3]) if (rst_n && $time > 20000 && $realtime - fell > 900) $fatal(1, "%0.0f ns after SCL fell", $realtime - fell);
+  always @(pad_oe[2]) if (rst_n && $time > 20000 && scl) $fatal(1, "changed SDA while SCL was high");
+  always @(pad_oe[2]) if (rst_n && $time > 20000 && $realtime - fell > 900) $fatal(1, "%0.0f ns after SCL fell", $realtime - fell);
 
   task start; begin sda = 1; #700 scl = 1; #700 sda = 0; #700 scl = 0; #100; end endtask
   task stop; begin sda = 0; #1200 scl = 1; #700 sda = 1; #1300; end endtask

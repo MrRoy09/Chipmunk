@@ -27,7 +27,7 @@ c.cnt(1, period=10, start_value=1, start="go0", en="cnt0")   # ticks at 10 T of 
 c.cnt(2, period=7 * 11 * T - 1, start="go0", en=1)           # 516 us, a whole number of bits so the grid stays lined up
 c.cnt(3, period=7, start="go0", en="glue0")                  # 8 bits
 # FSM outputs: 0 let go, 1 the bit decides, 2 about to start the first byte, 3 looking
-c.fsm(0, ["go0", "cnt0", "cnt1", "cnt2", "pin0.level", "txempty0", "glue3"], {
+c.fsm(0, ["go0", "cnt0", "cnt1", "cnt2", "pin0.level", "txempty0", "glue6"], {
     "idle":    ("go0", "reset", 0b0001),
     "reset":   ("cnt2", "listen", 0b0000),
     "listen":  ("cnt1", "pin0.level", "idle", "settle", 0b0001),
@@ -35,14 +35,14 @@ c.fsm(0, ["go0", "cnt0", "cnt1", "cnt2", "pin0.level", "txempty0", "glue3"], {
     "low":     ("cnt0", "look", 0b0000),
     "look":    ("cnt0", "hold", 0b1010),
     "hold":    ("cnt1", "recover", 0b0010),
-    "recover": ("cnt0", "glue3", "idle", "low", 0b0001),
+    "recover": ("cnt0", "glue6", "idle", "low", 0b0001),
 })
 c.glue(0, lambda tick, bit: tick & bit, "cnt1", "fsm0.1")                                # shift
 c.glue(1, lambda done, t, first, e: (done | t & first) & (1 ^ e),
        "cnt3", "cnt2", "fsm0.2", "txempty0")                                             # load
 c.glue(2, lambda look, wire, y: wire if look else y, "fsm0.3", "pin0.level", "glue2")    # what we saw
-c.glue(3, lambda done, e, last, bit: (done & e | last) & (1 ^ bit),
-       "cnt3", "txempty0", "glue3", "fsm0.1")                                            # that was the last bit
+c.glue(6, lambda done, e, last, bit: (done & e | last) & (1 ^ bit),
+       "cnt3", "txempty0", "glue6", "fsm0.1")                                            # that was the last bit
 c.glue(4, lambda bit, d, lvl: d if bit else lvl, "fsm0.1", "shr0", "fsm0.0")             # the wire
 c.glue(5, lambda done: done, "cnt3")                                                     # save
 c.shr(0, lsb_first=1, load="glue1", shift="glue0", din="glue2", push="glue5")

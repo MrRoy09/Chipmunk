@@ -3,7 +3,7 @@
 //   ui_in[0]   host CS (active low)     uo_out[0]  host MISO
 //   ui_in[1]   host SCK
 //   ui_in[2]   host MOSI
-//   ui_in[6:3]  the fabric's IN 0 to 3   uo_out[6:1]  its OUT 0 to 5
+//   ui_in[7:3]  the fabric's IN 0 to 4   uo_out[7:1]  its OUT 0 to 6
 //   uio[7:0]   its PIN 0 to 7
 
 `default_nettype none
@@ -27,30 +27,30 @@ module tt_um_mrroy09_chipmunk (
   wire        cfg_we;
   wire [10:0] cfg_addr;
   wire [ 7:0] data;
-  wire [ 4:0] go, tx_push, tx_clear, tx_empty, tx_full, rx_pop, rx_clear, rx_empty, rx_full;
-  wire [39:0] rx_data;
+  wire [ 5:0] go, tx_push, tx_clear, tx_empty, tx_full, rx_pop, rx_clear, rx_empty, rx_full, rx_overflow;
+  wire [47:0] rx_data;
   wire [ 7:0] pad_oe;
-  wire [ 5:0] only_out;
+  wire [ 6:0] only_out;
   wire        miso;
 
   host_port host (
       .clk, .rst_n(rst_sync_n), .cs_n(ui_in[0]), .sck(ui_in[1]), .mosi(ui_in[2]), .miso,
       .cfg_we, .cfg_addr, .data, .go, .tx_push, .tx_clear, .tx_empty, .tx_full,
-      .rx_data, .rx_pop, .rx_clear, .rx_empty, .rx_full
+      .rx_data, .rx_pop, .rx_clear, .rx_empty, .rx_full, .rx_overflow
   );
 
   fabric fabric (
       .clk, .rst_n(rst_sync_n), .cfg_we, .cfg_addr, .cfg_data(data), .go,
       .tx_data(data), .tx_push, .tx_clear, .tx_empty, .tx_full,
-      .rx_data, .rx_pop, .rx_clear, .rx_empty, .rx_full,
+      .rx_data, .rx_pop, .rx_clear, .rx_empty, .rx_full, .rx_overflow,
       .pad_in(uio_in), .pad_out(uio_out), .pad_oe,
-      .only_out, .only_in(ui_in[6:3])
+      .only_out, .only_in(ui_in[7:3])
   );
 
   // Let go of the pins as soon as reset is pulled, even without a clock.
   assign uio_oe = pad_oe & {8{rst_n}};
-  assign uo_out = {1'b0, only_out, miso};
+  assign uo_out = {only_out, miso};
 
-  wire _unused = &{ena, ui_in[7], 1'b0};
+  wire _unused = &{ena, 1'b0};
 
 endmodule

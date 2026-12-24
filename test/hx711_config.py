@@ -20,13 +20,13 @@ def parse(data):
 assert parse([0xFF, 0xFF, 0xFE]) == -2
 
 c = Config()
-c.cnt(0, period=59, start="glue1", en="glue2")                       # 1 us, half a clock pulse
-c.cnt(1, period=PULSES - 1, start="glue1", en="glue4")
-c.cnt(2, period=7, start="glue1", en="glue4")                        # 8 bits
-c.glue(6, lambda go, y, begin: go | y & (1 ^ begin), "go0", "glue6", "glue1")             # a reading is wanted
-c.glue(1, lambda want, wait, busy, y: want & (1 ^ wait) & (1 ^ busy) & (1 ^ y),
-       "glue6", "pin1.level", "glue2", "glue1")                                           # begin
-c.glue(2, lambda begin, y, done: begin | y & (1 ^ done), "glue1", "glue2", "cnt1")        # busy
+c.cnt(0, period=59, start="glue7", en="glue2")                       # 1 us, half a clock pulse
+c.cnt(1, period=PULSES - 1, start="glue7", en="glue4")
+c.cnt(2, period=7, start="glue7", en="glue4")                        # 8 bits
+c.glue(6, lambda go, y, begin: go | y & (1 ^ begin), "go0", "glue6", "glue7")             # a reading is wanted
+c.glue(7, lambda want, wait, busy, y: want & (1 ^ wait) & (1 ^ busy) & (1 ^ y),
+       "glue6", "pin1.level", "glue2", "glue7")                                           # begin
+c.glue(2, lambda begin, y, done: begin | y & (1 ^ done), "glue7", "glue2", "cnt1")        # busy
 c.glue(3, lambda tick, sck: sck ^ tick, "cnt0", "glue3")                                  # the clock
 c.glue(4, lambda tick, sck: tick & sck, "cnt0", "glue3")                                  # shift
 c.glue(5, lambda done: done, "cnt2")                                                      # save

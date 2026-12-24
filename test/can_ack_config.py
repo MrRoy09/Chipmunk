@@ -17,7 +17,7 @@ a wrong CRC or broken off by an error. It never sends an error flag.
 
 After six equal bits inside a frame, `dead` makes the FSM run through its remaining rows
 at one row a clock and end without an acknowledge, so that it is back in time for the
-next frame. Everything is in half 0, where the CRC listens.
+next frame. Everything is in block 0, where the CRC listens.
 """
 import pathlib
 import sys
@@ -33,7 +33,7 @@ SAMPLE = 43  # look at a bit this long after its start
 EDGE = 17
 
 ON, FREE, PULL = 1, 2, 8  # FSM outputs: 0 in a frame, 1 the run counter is free, 3 pull the bus low
-# Which unit does what. The numbers are free within half 0, except that the run counter is
+# Which unit does what. The numbers are free within block 0, except that the run counter is
 # the odd partner of the bit timer; these are ones where no GLUE or FSM input is fought over.
 UNITS = dict(rx=1, tx=0, fsm=0, bit=4, byte=2, edge=0,
              real=0, before=10, run=11, six=4, between=5, dead=3, good=6, sampled=1, save=9)

@@ -30,8 +30,8 @@ c.cnt(0, period=53999, start="in0.rise", en=1)                        # 0.9 ms a
 c.cnt(1, period=7, start="glue3", en="glue1")                         # 8 bits
 c.cnt(2, period=59999, start="in0.fall", en=1)                        # 1 ms
 c.cnt(3, period=2, start="in0.fall", en="cnt2")                       # 3 ms without a new flash
-c.glue(0, lambda rise, y, tick: rise | y & (1 ^ tick), "in0.rise", "glue0", "cnt0")  # look once per flash
-c.glue(1, lambda tick, y: tick & y, "cnt0", "glue0")                  # shift
+c.glue(4, lambda rise, y, tick: rise | y & (1 ^ tick), "in0.rise", "glue4", "cnt0")  # look once per flash
+c.glue(1, lambda tick, y: tick & y, "cnt0", "glue4")                  # shift
 c.glue(2, lambda done: done, "cnt1")                                  # save
 c.glue(3, lambda quiet: quiet, "cnt3")                                # a new message
 c.shr(0, lsb_first=1, shift="glue1", din="in0.level", push="glue2")

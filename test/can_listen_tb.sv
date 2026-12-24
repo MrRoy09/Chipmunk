@@ -13,12 +13,12 @@ module can_listen_tb;
   reg [10:0] cfg_addr = 0;
   reg [7:0] cfg_data = 0;
   wire [7:0] tx_data = 0;
-  reg [4:0] rx_pop = 0, rx_clear = 0;
-  wire [4:0] go = 0, tx_push = 0, tx_clear = 0;
-  wire [4:0] tx_empty, tx_full, rx_empty, rx_full;
-  wire [39:0] rx_data;
+  reg [5:0] rx_pop = 0, rx_clear = 0;
+  wire [5:0] go = 0, tx_push = 0, tx_clear = 0;
+  wire [5:0] tx_empty, tx_full, rx_empty, rx_full;
+  wire [47:0] rx_data;
   wire [7:0] pad_out, pad_oe;
-  fabric dut (.*, .only_in(4'hF), .only_out(), .pad_in({3'b111, line, 4'hF}));
+  fabric dut (.*, .rx_overflow(), .only_in(5'h1F), .only_out(), .pad_in({3'b111, line, 4'hF}));
   always @(negedge clk) if (pad_oe != 0) $fatal(1, "a listener drives the bus");
 
   // ---- the host reads bytes as they come ----
@@ -27,7 +27,7 @@ module can_listen_tb;
   always @(negedge clk) begin
     rx_pop = 0;
     if (!rx_empty[2] && rx_clear == 0) begin
-      heard[nheard] = rx_data[23:16]; nheard = nheard + 1; rx_pop = 4'b0100;
+      heard[nheard] = rx_data[23:16]; nheard = nheard + 1; rx_pop = 6'b000100;
     end
   end
 
@@ -151,7 +151,7 @@ module can_listen_tb;
           repeat (11) raw(1);
           // Broken off at the very end, the last byte still fills up, but without the delimiter.
           if (nheard > nwant || (nheard == nwant && heard[nwant-1][0])) $fatal(1, "a broken frame came out whole");
-          rx_clear = 4'b0100; @(negedge clk) rx_clear = 0;
+          rx_clear = 6'b000100; @(negedge clk) rx_clear = 0;
           nheard = 0; broken = broken + 1;
         end
         default: ;                            // the next frame at once

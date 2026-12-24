@@ -8,7 +8,6 @@ come out as separate rows. Raises an error if a file has a group without a name 
 
 import importlib
 import pathlib
-import re
 import sys
 
 ROOT = pathlib.Path(__file__).parent.parent
@@ -17,10 +16,10 @@ import chipmunk  # noqa: E402
 
 # (file, pins) -> name
 NAMES = {
-    ("fabric", (6,)): "UART send",
+    ("fabric", (3,)): "UART send",
     ("fabric", ("in0",)): "UART receive",
-    ("fabric", (0, 1, 2, 3)): "SPI controller",
-    ("spi_target", (0, 1, 2, 3)): "SPI target",
+    ("fabric", (0, 1, 2, "in1")): "SPI controller",
+    ("spi_target", (0, 1, 2, "in0")): "SPI target",
     ("fabric", (4, 5)): "I2C controller, write and read",
     ("i2s", (0, 1, 2)): "I2S audio out",
     ("ws2812", (0,)): "WS2812 LED strip",
@@ -37,7 +36,7 @@ NAMES = {
     ("dht22", (0,)): "DHT22 / DHT11 sensor",
     ("rs485", (0, 1)): "RS-485 / Modbus out",
     ("dali", (0,)): "DALI lighting out",
-    ("jtag", (0, 1, 2, 3)): "JTAG controller",
+    ("jtag", (0, 1, 2, "in1")): "JTAG controller",
     ("lin", (0,)): "LIN commander, sending",
     ("lin", ("in0",)): "LIN commander, hearing the bus",
     ("dcc", (0,)): "DCC model railway out",
@@ -49,13 +48,13 @@ NAMES = {
     ("quadrature", (0, 1)): "Quadrature encoder",
     ("servo", (0,)): "Hobby servo",
     ("ethernet", (0, 1)): "10BASE-T Ethernet out",
-    ("i2c_target", (2, 3)): "I2C target",
+    ("i2c_target", (1, 2)): "I2C target",
     ("wave", (0,)): "Wave player, for the codes of host/waves.py",
     ("wave", ("in2",)): "Wave recorder, for the codes of host/waves.py",
     ("biss", (0, 1)): "BiSS-C encoder",
     ("stepper", (0,)): "Stepper motor driver (and a pin for the direction)",
     ("pair", (0, 1)): "Two-wire wave player: TM1637, ARINC 429, MIL-STD-1553 out",
-    ("bridge", (0, 1, 2, 3, 6, "in0")): "UART to SPI bridge, both ways",
+    ("bridge", (0, 1, 2, 3, "in0", "in1")): "UART to SPI bridge, both ways",
 }
 
 
@@ -69,20 +68,13 @@ class Recorder(chipmunk.Config):
     def _connect(self, name):
         if str(name) in ("0", "1") or str(name).startswith("go"):
             return
-        if m := re.match(r"(pin|in)(\d+)\.", str(name)):
-            self.wires.append((self.unit, (m[1], int(m[2]))))
-            return
-        kind, n = chipmunk.parse(str(name))
-        kind = {"txempty": "shr", "rxfull": "shr", "match": "shr",
-                "crczero": "crc"}.get(kind, kind)
-        if kind in ("fsm", "small"):  # small: FSM 2 to 4
-            kind, n = "fsm", n // 4 + (2 if kind == "small" else 0)
-        self.wires.append((self.unit, (kind, n)))
+        kind, unit, n, _ = chipmunk.parse(name)
+        self.wires.append((self.unit, (unit or "crc", n)))
 
-    def _local(self, port, unit, per_half, name):
+    def _local(self, port, unit, block, name):
         self.unit = ("fsm", self.now) if port == "fsm.in" else (port.split(".")[0], unit)
         self._connect(name)
-        return super()._local(port, unit, per_half, name)
+        return super()._local(port, unit, block, name)
 
     def glue(self, g, fn, *names):
         self.unit = ("glue", g)
@@ -114,7 +106,7 @@ def table():
     rows = {}
     for path in sorted((ROOT / "test").glob("*_config.py")):
         name = path.stem.removesuffix("_config")
-        if name in ("link", "place", "cross", "match"):  # tests of the hardware, not protocols
+        if name in ("link", "place", "block", "match"):  # tests of the hardware, not protocols
             continue
         c = importlib.import_module(path.stem).c
         for g in c.groups():
@@ -124,7 +116,7 @@ def table():
             rows[name, pins] = (len(pins), count)
     if set(rows) != set(NAMES):
         raise SystemExit(f"names and settings differ: {set(rows) ^ set(NAMES)}")
-    lines = ["| Protocol | Pins (18) | CNT (16) | GLUE (32) | SHR (5) | FSM (5) | FSM states (320 rows) | CRC (1) |",
+    lines = ["| Protocol | Pins (20) | CNT (18) | GLUE (36) | SHR (6) | FSM (5) | FSM states (320 rows) | CRC (1) |",
              "| --- | --- | --- | --- | --- | --- | --- | --- |"]
     for key, name in NAMES.items():
         pins, n = rows[key]

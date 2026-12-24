@@ -41,7 +41,7 @@ SAMPLE = 36
 ON, RUN_FREE, CRC, STROBE = 1, 2, 4, 8  # FSM outputs: 0 sending, 1 the run counter is free, 2 sending the CRC, 3 start
 # Which unit does what; see can_ack_config.py. frame_length() must be told the length counter.
 UNITS = dict(rx=1, tx=0, fsm=0, bit=0, length=2, byte=3, free=4, sample=5,
-             real=0, wire=1, before=2, run=3, load=4, crc_now=5, drive=6, start=7, bad=8, lost=9, tell=10, low=11)
+             real=0, wire=3, before=2, run=1, load=4, crc_now=5, drive=6, start=7, bad=8, lost=9, tell=10, low=11)
 
 
 def add(c, u=UNITS):

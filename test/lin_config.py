@@ -39,15 +39,15 @@ c = Config()
 c.cnt(0, period=BIT - 1, start="go0", en=1)                  # bit time
 c.cnt(1, period=9, start_value=65532, start="go0", en="cnt0")  # byte time; 14 bits the first time
 # FSM outputs: 0 hold the wire low, 1 bytes may start
-c.fsm(2, ["go0", "cnt1"], {
+c.fsm(0, ["go0", "cnt1"], {
     "send":  ("go0", "break", 0b10),
     "break": ("cnt1", "rest", 0b01),
     "rest":  ("cnt1", "send", 0b10),
 })
-c.glue(0, lambda tick, e, may: tick & (1 ^ e) & may, "cnt1", "txempty0", "fsm2.1")   # load
-c.glue(1, lambda d, low: d & (1 ^ low), "shr0", "fsm2.0")                            # the wire
+c.glue(0, lambda tick, e, may: tick & (1 ^ e) & may, "cnt1", "txempty0", "fsm0.1")   # load
+c.glue(1, lambda d, low: d & (1 ^ low), "shr0", "fsm0.0")                            # the wire
 c.shr(0, lsb_first=1, start_bit=1, load="glue0", shift="cnt0", din=1)
-c.pin(0, out="glue1", oe=1)
+c.pin(0, out="glue1", oe=1, idle_high=1)
 # The UART receiver of fabric_config.py at this speed
 c.glue(5, lambda fall, busy: fall & (1 ^ busy), "in0.fall", "glue9")                 # start
 c.glue(9, lambda start, b, done: start | b & (1 ^ done), "glue5", "glue9", "cnt3")   # busy

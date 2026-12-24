@@ -12,12 +12,12 @@ module nec_tb;
   reg cfg_we = 0;
   reg [10:0] cfg_addr = 0;
   reg [7:0] cfg_data = 0, tx_data = 0;
-  reg [4:0] go = 0, tx_push = 0, rx_pop = 0;
-  wire [4:0] tx_clear = 0, rx_clear = 0;
-  wire [4:0] tx_empty, tx_full, rx_empty, rx_full;
-  wire [39:0] rx_data;
+  reg [5:0] go = 0, tx_push = 0, rx_pop = 0;
+  wire [5:0] tx_clear = 0, rx_clear = 0;
+  wire [5:0] tx_empty, tx_full, rx_empty, rx_full;
+  wire [47:0] rx_data;
   wire [7:0] pad_out, pad_oe;
-  fabric dut (.*, .only_in(4'hF), .only_out(), .pad_in(8'hFF));
+  fabric dut (.*, .rx_overflow(), .only_in(5'h1F), .only_out(), .pad_in(8'hFF));
   wire line = pad_oe[0] ? pad_out[0] : 1'b0;
 
   reg [18:0] word;
@@ -40,12 +40,12 @@ module nec_tb;
     begin
       @(negedge clk);
       while (tx_full[0]) @(negedge clk);
-      tx_data = v; tx_push = 4'b0001;
+      tx_data = v; tx_push = 6'b000001;
       @(negedge clk) tx_push = 0;
     end
   endtask
   task pulse_go;
-    begin @(negedge clk) go = 4'b0001; @(negedge clk) go = 0; end
+    begin @(negedge clk) go = 6'b000001; @(negedge clk) go = 0; end
   endtask
 
   localparam int FAST = 1350;                   // clocks; the real T is 33750
@@ -96,8 +96,8 @@ module nec_tb;
   integer r;
   initial begin
     setup;
-    if (dut.g_cnt[0].u.period !== 16'd33749) $fatal(1, "T is not 562.5 us");
-    if (dut.g_cnt[3].u.period !== 16'd788) $fatal(1, "the light is not 38 kHz");
+    if (dut.g_block[0].u.g_cnt[0].u.period !== 16'd33749) $fatal(1, "T is not 562.5 us");
+    if (dut.g_block[0].u.g_cnt[3].u.period !== 16'd788) $fatal(1, "the light is not 38 kHz");
     set(10'h018, 8'd31); set(10'h019, 8'd0);
     set(10'h000, 8'((FAST - 1) & 255)); set(10'h001, 8'((FAST - 1) >> 8));
     on = 1;

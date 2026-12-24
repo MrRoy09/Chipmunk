@@ -25,7 +25,7 @@ module stepper_tb;
       if (r) begin
         set(10'h0, 8'((half - 1) & 255)); set(10'h1, 8'((half - 1) >> 8));
         set(10'h8, 8'((steps - 1) & 255)); set(10'h9, 8'((steps - 1) >> 8));
-        set(10'h85, 8'(forward));
+        set(11'hB5, 8'(forward));
       end
       n = 0;
       @(negedge clk) pulse_go(0);

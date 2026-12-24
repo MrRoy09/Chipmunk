@@ -29,9 +29,12 @@ if __name__ == "__main__":
     while sets < 40:
         names = rng.sample(sorted(PROTOCOLS), rng.choice((3, 4, 5)))
         try:
-            chip, _ = place({n: PROTOCOLS[n] for n in names}, seed=sets)
+            chip, where = place({n: PROTOCOLS[n] for n in names}, seed=sets)
         except NoRoom:
             continue
+        for n in names:  # an OUT is low before the start
+            for kind, args, kw in PROTOCOLS[n].calls:
+                assert not kw.get("idle_high") or where[n][f"pin{args[0]}"].startswith("pin"), (n, where[n])
         sets += 1
         for addr, byte in chip.writes():
             print(f"{addr:03x}{byte:02x}")

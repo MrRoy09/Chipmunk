@@ -5,7 +5,7 @@
 module wave_tb;
   reg wire_in = 1;
   wire [7:0] pads = 8'hFF;
-  `define INS {1'b1, wire_in, 2'b11}
+  `define INS {2'b11, wire_in, 2'b11}
   `include "bench.svh"
   wire line = pad_oe[0] && pad_out[0];
   localparam realtime CELL = 60 * CLK;

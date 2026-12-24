@@ -16,7 +16,7 @@ module servo_tb;
   integer r, us;
   initial begin
     setup;
-    if (dut.g_cnt[1].u.period !== 16'd19999) $fatal(1, "not 20 ms");
+    if (dut.g_block[0].u.g_cnt[1].u.period !== 16'd19999) $fatal(1, "not 20 ms");
     set(10'd8, 8'hB7); set(10'd9, 8'h0B);  // CNT 1: 3000 us
     for (r = 0; r < 5; r = r + 1) begin
       us = r == 0 ? 1500 : r == 1 ? 1000 : r == 2 ? 2000 : 500 + $urandom_range(2000);

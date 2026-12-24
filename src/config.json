@@ -79,11 +79,11 @@
   "MACROS": {
     "RM_IHPSG13_1P_64x16_c2": {
       "instances": {
-        "fabric.g_fsm[0].u.ram": {"location": [200.16, 619.92], "orientation": "N"},
-        "fabric.g_fsm[2].u.ram": {"location": [469.92, 619.92], "orientation": "N"},
-        "fabric.g_fsm[4].u.ram": {"location": [739.68, 619.92], "orientation": "N"},
-        "fabric.g_fsm[1].u.ram": {"location": [1009.44, 619.92], "orientation": "N"},
-        "fabric.g_fsm[3].u.ram": {"location": [1279.20, 619.92], "orientation": "N"}
+        "fabric.g_block[0].u.g_fsm[0].g_have.u.ram": {"location": [200.16, 619.92], "orientation": "N"},
+        "fabric.g_block[0].u.g_fsm[1].g_have.u.ram": {"location": [469.92, 619.92], "orientation": "N"},
+        "fabric.g_block[2].u.g_fsm[0].g_have.u.ram": {"location": [739.68, 619.92], "orientation": "N"},
+        "fabric.g_block[1].u.g_fsm[0].g_have.u.ram": {"location": [1009.44, 619.92], "orientation": "N"},
+        "fabric.g_block[1].u.g_fsm[1].g_have.u.ram": {"location": [1279.20, 619.92], "orientation": "N"}
       },
       "gds": ["pdk_dir::libs.ref/sg13cmos5l_sram/gds/RM_IHPSG13_1P_64x16_c2.gds"],
       "lef": ["pdk_dir::libs.ref/sg13cmos5l_sram/lef/RM_IHPSG13_1P_64x16_c2.lef"],

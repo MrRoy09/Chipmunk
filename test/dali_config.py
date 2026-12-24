@@ -35,7 +35,7 @@ c.glue(4, lambda v: v, "fsm0.0")
 c.glue(5, lambda v: v, "fsm0.1")
 c.glue(6, lambda data, level, d: 1 ^ d ^ level if data else level, "glue4", "glue5", "shr0")      # the wire
 c.shr(0, load="glue2", shift="glue1")
-c.pin(0, out="glue6", oe=1)
+c.pin(0, out="glue6", oe=1, idle_high=1)
 
 if __name__ == "__main__":
     for addr, byte in c.writes():

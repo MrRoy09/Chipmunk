@@ -1,5 +1,5 @@
 """JTAG controller, 5 MHz, lanes 0 and 1, for jtag_tb.sv.
-TCK pin0, TDI pin1, TDO pin2, TMS pin3.
+TCK pin0, TDI pin1, TDO in1, TMS pin2.
 
 Every clock needs a TMS and a TDI bit, lowest bit first. Queue the TMS bytes in lane 1 and
 the TDI bytes in lane 0, then go0. RX FIFO 0 gets what came back on TDO, bit for bit. It
@@ -41,11 +41,11 @@ c.glue(5, lambda a, b: a | b, "txempty0", "txempty1")                           
 c.glue(2, lambda y, go, done, e: (1 ^ e) if go | done else y, "glue2", "go0", "cnt3", "glue5")  # busy
 c.glue(3, lambda go, done, e: (go | done) & (1 ^ e), "go0", "cnt3", "glue5")          # load both
 c.glue(4, lambda done: done, "cnt3")                                                  # save
-c.shr(0, lsb_first=1, load="glue3", shift="glue1", din="pin2.level", push="glue4")
+c.shr(0, lsb_first=1, load="glue3", shift="glue1", din="in1.level", push="glue4")
 c.shr(1, lsb_first=1, load="glue3", shift="glue1")
 c.pin(0, out="glue0", oe=1)
 c.pin(1, out="shr0", oe=1)
-c.pin(3, out="shr1", oe=1)
+c.pin(2, out="shr1", oe=1, idle_high=1)
 
 if __name__ == "__main__":
     for addr, byte in c.writes():

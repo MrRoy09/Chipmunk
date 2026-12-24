@@ -4,9 +4,10 @@
 
 module jtag_tb;
   reg tdo = 0;
-  wire [7:0] pads = {5'h1F, tdo, 2'b11};
+  wire [7:0] pads = 8'hFF;
+  `define INS {3'b111, tdo, 1'b1}
   `include "bench.svh"
-  wire tck = pad_oe[0] && pad_out[0], tdi = pad_out[1], tms = pad_out[3];
+  wire tck = pad_oe[0] && pad_out[0], tdi = pad_out[1], tms = pad_out[2];
 
   reg [127:0] saw_tms, saw_tdi, gave;
   integer n = 0;

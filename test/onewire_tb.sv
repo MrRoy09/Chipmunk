@@ -11,15 +11,15 @@ module onewire_tb;
   reg cfg_we = 0;
   reg [10:0] cfg_addr = 0;
   reg [7:0] cfg_data = 0, tx_data = 0;
-  reg [4:0] go = 0, tx_push = 0, tx_clear = 0, rx_pop = 0, rx_clear = 0;
-  wire [4:0] tx_empty, tx_full, rx_empty, rx_full;
-  wire [39:0] rx_data;
+  reg [5:0] go = 0, tx_push = 0, tx_clear = 0, rx_pop = 0, rx_clear = 0;
+  wire [5:0] tx_empty, tx_full, rx_empty, rx_full;
+  wire [47:0] rx_data;
   wire [7:0] pad_out, pad_oe;
   reg pull = 0;  // the sensor pulls low
   wire chip_low = pad_oe[0] && !pad_out[0];
   wire bus;
   assign #(2000, 0) bus = !(chip_low || pull);  // the resistor needs 2 us to raise the wire
-  fabric dut (.*, .only_in(4'hF), .only_out(), .pad_in({7'h7F, bus !== 1'b0}));
+  fabric dut (.*, .rx_overflow(), .only_in(5'h1F), .only_out(), .pad_in({7'h7F, bus !== 1'b0}));
 
   reg [18:0] word;
   reg [1023:0] path;
@@ -33,7 +33,8 @@ module onewire_tb;
       if (fd == 0) $fatal(1, "cannot open config");
       while ($fscanf(fd, "%h\n", word) == 1) begin
         {cfg_addr, cfg_data} = word; cfg_we = 1;
-        @(negedge clk);
+        @(negedge clk) cfg_we = 0;
+        repeat (32) @(negedge clk);  // a byte takes the host at least this long
       end
       cfg_we = 0;
       repeat (50) @(negedge clk);
@@ -42,7 +43,7 @@ module onewire_tb;
   task send(input [7:0] v);
     begin
       while (tx_full[0]) @(negedge clk);
-      tx_data = v; tx_push = 4'b0001;
+      tx_data = v; tx_push = 6'b000001;
       @(negedge clk) tx_push = 0;
     end
   endtask
@@ -103,7 +104,7 @@ module onewire_tb;
   task talk;  // send n bytes, check what comes back
     begin
       for (j = 0; j < n && j < 8; j = j + 1) send(sent[j]);
-      go = 4'b0001;
+      go = 6'b000001;
       @(negedge clk) go = 0;
       clocks = 0;
       i = 0;
@@ -111,7 +112,7 @@ module onewire_tb;
         if (j < n && !tx_full[0]) begin send(sent[j]); j = j + 1; end
         if (!rx_empty[0]) begin
           if (rx_data[7:0] !== want[i]) $fatal(1, "round %0d byte %0d: got %h, want %h", r, i, rx_data[7:0], want[i]);
-          rx_pop = 4'b0001;
+          rx_pop = 6'b000001;
           @(negedge clk) rx_pop = 0;
           i = i + 1;
         end else @(negedge clk);
@@ -138,11 +139,11 @@ module onewire_tb;
         present = 0;
         sent[1] = 8'h44;
         send(sent[0]); send(sent[1]);
-        go = 4'b0001;
+        go = 6'b000001;
         @(negedge clk) go = 0;
         repeat (80000) @(negedge clk);
         if (chip_low || !rx_empty[0] || tx_empty[0] || !in_reset) $fatal(1, "talked to nobody");
-        tx_clear = 4'b0001;
+        tx_clear = 6'b000001;
         @(negedge clk) tx_clear = 0;
         present = 1;
       end else if (r % 2 == 0) begin  // read: the temperature, or all 9 bytes

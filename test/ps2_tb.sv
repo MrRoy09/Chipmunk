@@ -11,14 +11,14 @@ module ps2_tb;
   reg cfg_we = 0;
   reg [10:0] cfg_addr = 0;
   reg [7:0] cfg_data = 0;
-  reg [4:0] rx_pop = 0;
+  reg [5:0] rx_pop = 0;
   wire [7:0] tx_data = 0;
-  wire [4:0] go = 0, tx_push = 0, tx_clear = 0, rx_clear = 0;
-  wire [4:0] tx_empty, tx_full, rx_empty, rx_full;
-  wire [39:0] rx_data;
+  wire [5:0] go = 0, tx_push = 0, tx_clear = 0, rx_clear = 0;
+  wire [5:0] tx_empty, tx_full, rx_empty, rx_full;
+  wire [47:0] rx_data;
   wire [7:0] pad_out, pad_oe;
   reg kclk = 1, kdata = 1;
-  fabric dut (.*, .only_in(4'hF), .only_out(), .pad_in({2'b11, kdata, kclk, 4'hF}));
+  fabric dut (.*, .rx_overflow(), .only_in(5'h1F), .only_out(), .pad_in({2'b11, kdata, kclk, 4'hF}));
   always @(negedge clk) if (pad_oe != 0) $fatal(1, "a listener drives the wires");
 
   reg [18:0] word;
@@ -58,7 +58,7 @@ module ps2_tb;
     begin
       if (rx_empty[2]) $fatal(1, "byte %0d did not come", r);
       v = rx_data[23:16];
-      rx_pop = 4'b0100; @(negedge clk) rx_pop = 0;
+      rx_pop = 6'b000100; @(negedge clk) rx_pop = 0;
     end
   endtask
 

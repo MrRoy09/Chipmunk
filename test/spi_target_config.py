@@ -12,13 +12,13 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent.parent / "host"))
 from chipmunk import Config  # noqa: E402
 
 c = Config()
-c.glue(0, lambda fall, cs: fall & (1 ^ cs), "pin0.fall", "pin3.level")                 # shift, only when selected
+c.glue(0, lambda fall, cs: fall & (1 ^ cs), "pin0.fall", "in0.level")                 # shift, only when selected
 # MOSI may change on the same edge that shifts, so hold what it was at SCK rising.
 c.glue(1, lambda rise, mosi, held: mosi if rise else held, "pin0.rise", "pin1.level", "glue1")
-c.cnt(1, period=7, start="pin3.fall", en="glue0")                                      # 8 bits, fresh for each CS
-c.glue(2, lambda sel, done: sel | done, "pin3.fall", "cnt1")                           # load
+c.cnt(1, period=7, start="in0.fall", en="glue0")                                      # 8 bits, fresh for each CS
+c.glue(2, lambda sel, done: sel | done, "in0.fall", "cnt1")                           # load
 c.glue(3, lambda done: done, "cnt1")                                                   # save
-c.glue(4, lambda cs: 1 ^ cs, "pin3.level")                                             # let go of MISO when not selected
+c.glue(4, lambda cs: 1 ^ cs, "in0.level")                                             # let go of MISO when not selected
 c.shr(0, load="glue2", shift="glue0", din="glue1", push="glue3")
 c.pin(2, out="shr0", oe="glue4")
 

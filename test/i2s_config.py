@@ -11,11 +11,11 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent.parent / "host"))
 from chipmunk import Config  # noqa: E402
 
 c = Config()
-c.cnt(0, period=19, start="go0", en="glue2")  # half an SCK period
+c.cnt(0, period=19, start="go0", en="glue5")  # half an SCK period
 c.cnt(1, period=7, start="go0", en="glue1")   # 8 bits
 c.glue(0, lambda tick, sck: sck ^ tick, "cnt0", "glue0")                                             # SCK
 c.glue(1, lambda tick, sck: tick & sck, "cnt0", "glue0")                                             # shift
-c.glue(2, lambda b, go, done, e: (b | go) & (1 ^ (done & e)), "glue2", "go0", "cnt1", "txempty0")    # busy
+c.glue(5, lambda b, go, done, e: (b | go) & (1 ^ (done & e)), "glue5", "go0", "cnt1", "txempty0")    # busy
 c.glue(3, lambda go, done, e: go | done & (1 ^ e), "go0", "cnt1", "txempty0")                        # load
 c.cnt(2, period=15, start_value=1, start="go0", en="glue1")  # 16 bits, one early: WS leads the data by a bit
 c.glue(4, lambda tick, ws, go: (ws ^ tick) & (1 ^ go), "cnt2", "glue4", "go0")                       # WS

@@ -12,15 +12,15 @@ module i2c_read_tb;
   reg cfg_we = 0;
   reg [10:0] cfg_addr = 0;
   reg [7:0] cfg_data = 0, tx_data = 0;
-  reg [4:0] go = 0, tx_push = 0, tx_clear = 0, rx_pop = 0, rx_clear = 0;
-  wire [4:0] tx_empty, tx_full, rx_empty, rx_full;
-  wire [39:0] rx_data;
+  reg [5:0] go = 0, tx_push = 0, tx_clear = 0, rx_pop = 0, rx_clear = 0;
+  wire [5:0] tx_empty, tx_full, rx_empty, rx_full;
+  wire [47:0] rx_data;
   wire [7:0] pad_out, pad_oe;
   tri1 [7:0] w;
   for (genvar p = 0; p < 8; p++) begin : g_pad
     assign w[p] = pad_oe[p] ? pad_out[p] : 1'bz;
   end
-  fabric dut (.*, .only_in(4'hF), .only_out(), .pad_in(w));
+  fabric dut (.*, .rx_overflow(), .only_in(5'h1F), .only_out(), .pad_in(w));
 
   wire scl = w[4], sda = w[5];
   reg pull = 0;  // the sensor pulling SDA low
@@ -81,7 +81,7 @@ module i2c_read_tb;
   // ---- the host ----
   task send(input [7:0] v);
     begin
-      tx_data = v; tx_push = 4'b0100;
+      tx_data = v; tx_push = 6'b000100;
       @(negedge clk) tx_push = 0;
     end
   endtask
@@ -115,7 +115,7 @@ module i2c_read_tb;
         reply[j-1] = 8'($urandom);
       end
       for (j = 0; j <= n; j = j + 1) send(sent[j]);
-      go = 4'b0100;
+      go = 6'b000100;
       @(negedge clk) go = 0;
       expect_bytes = kind == 0 ? 1 : kind == 1 ? 3 : n + 1;
       repeat ((18 * expect_bytes + 8) * 79) @(negedge clk);
@@ -130,12 +130,12 @@ module i2c_read_tb;
           $fatal(1, "round %0d kind %0d byte %0d: 9th clock was %b", r, kind, j, nacks[j]);
         if (rx_empty[2] || rx_data[23:16] !== word[7:0])
           $fatal(1, "round %0d kind %0d byte %0d: chip saved %h (empty=%b), want %h", r, kind, j, rx_data[23:16], rx_empty[2], word[7:0]);
-        rx_pop = 4'b0100;
+        rx_pop = 6'b000100;
         @(negedge clk) rx_pop = 0;
       end
       if (!rx_empty[2]) $fatal(1, "round %0d: too many bytes saved", r);
       if (tx_empty[2] !== (kind > 1)) $fatal(1, "round %0d kind %0d: TX empty=%b", r, kind, tx_empty[2]);
-      tx_clear = 4'b0100;
+      tx_clear = 6'b000100;
       @(negedge clk) tx_clear = 0;
       if (kind >= 6) reads = reads + 1;
       if (kind >= 2 && kind < 6 && sent[1][0]) odd_writes = odd_writes + 1;

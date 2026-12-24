@@ -22,23 +22,23 @@ def frame(target, source, kind, data):
 
 
 c = Config()
-c.cnt(0, period=2, start="go0", en="glue2")                    # half a bit, 50 ns
+c.cnt(0, period=2, start="go0", en="glue3")                    # half a bit, 50 ns
 c.cnt(1, period=15, start="go0", en="cnt0")                    # 8 bits
 c.cnt(2, period=16, start="glue5", en=1)                       # the high end of a frame, 300 ns
 c.cnt(4, period=59999, en=1)                                   # 1 ms
 c.cnt(5, period=15, en="cnt4")                                 # 16 ms
-c.cnt(3, period=5, en="glue3")                                # a link pulse, 100 ns
+c.cnt(3, period=5, en="glue2")                                # a link pulse, 100 ns
 c.glue(0, lambda tick, y: y ^ tick, "cnt0", "glue0")           # second half of the bit
 c.glue(1, lambda tick, half: tick & half, "cnt0", "glue0")     # shift
-c.glue(2, lambda y, go, done, e: go | y & (1 ^ (done & e)), "glue2", "go0", "cnt1", "txempty0")  # busy
+c.glue(3, lambda y, go, done, e: go | y & (1 ^ (done & e)), "glue3", "go0", "cnt1", "txempty0")  # busy
 c.glue(10, lambda go, done, e: go | done & (1 ^ e), "go0", "cnt1", "txempty0")                    # load
 c.glue(4, lambda half: half, "glue0")                          # in step with the SHR
-c.glue(5, lambda busy: busy, "glue2")                          # in step with the SHR
+c.glue(5, lambda busy: busy, "glue3")                          # in step with the SHR
 c.glue(6, lambda d, half: 1 ^ d ^ half, "shr0", "glue4")       # a 1 is low, then high
 c.glue(7, lambda on, y, end: on | y & (1 ^ end), "glue5", "glue7", "cnt2")                # frame or its end
 c.glue(8, lambda on: on, "glue5")
-c.glue(9, lambda on, wire, end, pulse: wire if on else end | pulse, "glue8", "glue6", "glue7", "glue3")  # TD+
-c.glue(3, lambda start, y, end: start | y & (1 ^ end), "cnt5", "glue3", "cnt3")                # link pulse
+c.glue(9, lambda on, wire, end, pulse: wire if on else end | pulse, "glue8", "glue6", "glue7", "glue2")  # TD+
+c.glue(2, lambda start, y, end: start | y & (1 ^ end), "cnt5", "glue2", "cnt3")                # link pulse
 c.glue(11, lambda on, wire: on & (1 ^ wire), "glue8", "glue6")                                   # TD-
 c.shr(0, lsb_first=1, load="glue10", shift="glue1")
 c.pin(0, out="glue9", oe=1)

@@ -7,7 +7,7 @@ module match_tb;
   localparam realtime BIT = 8680.6;  // 115200 baud
   reg rx = 1;
   wire [7:0] pads = 8'hFF;
-  `define INS {3'b111, rx}
+  `define INS {4'hF, rx}
   `include "bench.svh"
 
   integer pulses = 0, wanted = 0, n = 0, i;
@@ -39,10 +39,10 @@ module match_tb;
     talk(8'h5A, 1); talk(8'h53, 1); talk(8'hA5, 0); talk(8'h4F, 0); talk(8'h50, 1);
     talk(8'h5F, 1); talk(8'hD0, 0); talk(8'h05, 0); talk(8'hF5, 0); talk(8'h55, 1);
     // The host asks for exactly A5 instead: SHR 1's value and mask are at 06D and 06E.
-    set(10'h06D, 8'hA5); set(10'h06E, 8'hFF);
+    set(11'h03D, 8'hA5); set(11'h03E, 8'hFF);
     talk(8'hA5, 1); talk(8'hA4, 0); talk(8'h25, 0); talk(8'h5A, 0); talk(8'hA5, 1);
     // No mask: everything matches.
-    set(10'h06E, 8'h00);
+    set(11'h03E, 8'h00);
     talk(8'h00, 1); talk(8'hFF, 1); talk(8'h3C, 1);
     if (pad_oe !== 8'h03) $fatal(1, "wrong pins driven: %b", pad_oe);
     $display("match: PASS (%0d bytes, %0d kept; value and mask changed while running)", n, wanted);
