@@ -44,8 +44,7 @@ c.glue(2, lambda look, wire, y: wire if look else y, "fsm0.3", "pin0.level", "gl
 c.glue(6, lambda done, e, last, bit: (done & e | last) & (1 ^ bit),
        "cnt3", "txempty0", "glue6", "fsm0.1")                                            # that was the last bit
 c.glue(4, lambda bit, d, lvl: d if bit else lvl, "fsm0.1", "shr0", "fsm0.0")             # the wire
-c.glue(5, lambda done: done, "cnt3")                                                     # save
-c.shr(0, lsb_first=1, load="glue1", shift="glue0", din="glue2", push="glue5")
+c.shr(0, lsb_first=1, load="glue1", shift="glue0", din="glue2", push="cnt3")
 c.pin(0, out="glue4", oe=1, open_drain=1)
 
 if __name__ == "__main__":

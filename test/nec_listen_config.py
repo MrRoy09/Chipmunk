@@ -32,9 +32,8 @@ c.cnt(2, period=59999, start="in0.fall", en=1)                        # 1 ms
 c.cnt(3, period=2, start="in0.fall", en="cnt2")                       # 3 ms without a new flash
 c.glue(4, lambda rise, y, tick: rise | y & (1 ^ tick), "in0.rise", "glue4", "cnt0")  # look once per flash
 c.glue(1, lambda tick, y: tick & y, "cnt0", "glue4")                  # shift
-c.glue(2, lambda done: done, "cnt1")                                  # save
 c.glue(3, lambda quiet: quiet, "cnt3")                                # a new message
-c.shr(0, lsb_first=1, shift="glue1", din="in0.level", push="glue2")
+c.shr(0, lsb_first=1, shift="glue1", din="in0.level", push="cnt1")
 
 if __name__ == "__main__":
     for addr, byte in c.writes():

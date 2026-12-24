@@ -29,8 +29,7 @@ c.glue(7, lambda want, wait, busy, y: want & (1 ^ wait) & (1 ^ busy) & (1 ^ y),
 c.glue(2, lambda begin, y, done: begin | y & (1 ^ done), "glue7", "glue2", "cnt1")        # busy
 c.glue(3, lambda tick, sck: sck ^ tick, "cnt0", "glue3")                                  # the clock
 c.glue(4, lambda tick, sck: tick & sck, "cnt0", "glue3")                                  # shift
-c.glue(5, lambda done: done, "cnt2")                                                      # save
-c.shr(0, shift="glue4", din="pin1.level", push="glue5")
+c.shr(0, shift="glue4", din="pin1.level", push="cnt2")
 c.pin(0, out="glue3", oe=1)
 
 if __name__ == "__main__":

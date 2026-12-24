@@ -25,7 +25,7 @@ module spi_burst_tb;
   wire rx_empty;
 
   // ---- the controller ----
-  wire tick, done, sck_i, shift, busy, cs_i, load, save, mosi_i, miso_i, empty;
+  wire tick, done, sck_i, shift, busy, cs_i, load, mosi_i, miso_i, empty;
   wire [7:0] tx_data, rx_data;
   wire cs_o, sck_o, mosi_o, cs_e, sck_e, mosi_e;
 
@@ -36,11 +36,10 @@ module spi_burst_tb;
   glue g_busy  (.clk, .rst_n, .lut(16'h0EEE), .in({empty, done, go, busy}), .y(busy));      // (busy|go)&!(done&empty)
   glue g_cs    (.clk, .rst_n, .lut(16'hF111), .in({empty, done, go, busy}), .y(cs_i));      // the opposite
   glue g_load  (.clk, .rst_n, .lut(16'h00F2), .in({1'b0, go, empty, done}), .y(load));      // go|(done&!empty)
-  glue g_save  (.clk, .rst_n, .lut(16'h0002), .in({3'b0, done}), .y(save));                 // done, 1 clock later
   shr  s (.clk, .rst_n, .empty(1'b0), .lsb_first(1'b0), .start_bit(1'b0), .load, .shift, .din(miso_i),
           .data_in(tx_data), .dout(mosi_i), .data_out(rx_data));
   fifo tx (.clk, .rst_n, .clear(1'b0), .push(h_push), .data_in(h_byte), .pop(load), .data_out(tx_data), .empty, .full());
-  fifo rx (.clk, .rst_n, .clear(1'b0), .push(save), .data_in(rx_data), .pop(h_pop), .data_out(h_read), .empty(rx_empty), .full());
+  fifo rx (.clk, .rst_n, .clear(1'b0), .push(done), .data_in(rx_data), .pop(h_pop), .data_out(h_read), .empty(rx_empty), .full());
 
   tri1 cs;
   tri0 sck;

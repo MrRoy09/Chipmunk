@@ -6,6 +6,9 @@
 // A load while empty is high finds no byte waiting: it fills the register with 1s and
 // inserts no 0, so the line stays idle.
 //
+// data_out is the byte as it will be after this clock: with a shift, it already holds the bit
+// coming in. So the RX FIFO may take the byte in the clock of its last shift.
+//
 // match is 1 while every bit that match_mask picks equals the same bit of match_value.
 // It looks at the register on every clock, so it is only "this byte" at the moment a
 // byte is complete, and finds a pattern in a bit stream at any other time. With the
@@ -34,9 +37,10 @@ module shr (
   reg       lead;  // the extra bit, always at the exit end
 
   wire exit_bit = lsb_first ? bits[0] : bits[7];
+  wire [7:0] shifted = lsb_first ? {din, bits[7:1]} : {bits[6:0], din};
 
   assign dout     = start_bit ? lead : exit_bit;
-  assign data_out = bits;
+  assign data_out = shift && !load ? shifted : bits;
   assign match    = ((bits ^ match_value) & match_mask) == 8'd0;
 
   // Resets to all 1s so an idle line sits high.
@@ -48,7 +52,7 @@ module shr (
       bits <= empty ? 8'hFF : data_in;
       lead <= empty;
     end else if (shift) begin
-      bits <= lsb_first ? {din, bits[7:1]} : {bits[6:0], din};
+      bits <= shifted;
       lead <= exit_bit;
     end
   end

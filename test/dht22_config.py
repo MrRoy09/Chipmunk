@@ -39,8 +39,7 @@ c.cnt(3, period=18, start="go0", en="cnt2")                              # 19 ms
 c.glue(4, lambda go, y, done: go | y & (1 ^ done), "go0", "glue4", "cnt3")          # pull low
 c.glue(1, lambda rise, y, tick: rise | y & (1 ^ tick), "pin0.rise", "glue1", "cnt0")  # look once per rise
 c.glue(2, lambda tick, y: tick & y, "cnt0", "glue1")                     # shift
-c.glue(3, lambda done: done, "cnt1")                                     # save
-c.shr(0, shift="glue2", din="pin0.level", push="glue3")
+c.shr(0, shift="glue2", din="pin0.level", push="cnt1")
 c.pin(0, out=0, oe="glue4")
 
 if __name__ == "__main__":

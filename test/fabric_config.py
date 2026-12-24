@@ -14,9 +14,8 @@ def spi(c):
     c.glue(1, lambda tick, sck: tick & sck, "cnt0", "glue0")                                       # shift
     c.glue(10, lambda b, go, done, e: (b | go) & (1 ^ (done & e)), "glue10", "go0", "cnt1", "txempty0")  # busy
     c.glue(3, lambda go, done, e: go | done & (1 ^ e), "go0", "cnt1", "txempty0")                  # load
-    c.glue(4, lambda done: done, "cnt1")                                                           # save
     c.glue(8, lambda b, go, done, e: 1 ^ (b | go) & (1 ^ (done & e)), "glue10", "go0", "cnt1", "txempty0")  # CS
-    c.shr(0, load="glue3", shift="glue1", din="in1.level", push="glue4")
+    c.shr(0, load="glue3", shift="glue1", din="in1.level", push="cnt1")
     c.pin(0, out="glue0", oe=1)
     c.pin(1, out="shr0", oe=1)
     c.pin(2, out="glue8", oe=1, idle_high=1)
@@ -26,10 +25,9 @@ def uart_receive(c):
     # UART receive, 115200, lane 1, in0. GLUE 9 remembers busy.
     c.glue(5, lambda fall, busy: fall & (1 ^ busy), "in0.fall", "glue9")                             # start
     c.glue(9, lambda start, b, done: start | b & (1 ^ done), "glue5", "glue9", "cnt3")             # busy
-    c.glue(7, lambda done: done, "cnt3")                                                           # save
     c.cnt(2, period=519, start_value=260, start="glue5", en="glue9")
     c.cnt(3, period=8, start="glue5", en="cnt2")
-    c.shr(1, lsb_first=1, shift="cnt2", din="in0.level", push="glue7")
+    c.shr(1, lsb_first=1, shift="cnt2", din="in0.level", push="cnt3")
 
 
 def i2c(c, go="go2", load="glue16", link=None):

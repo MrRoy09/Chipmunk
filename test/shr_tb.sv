@@ -1,4 +1,5 @@
-// Self-check for shr: UART send, UART receive, the comparator and SPI exchange, all 256 bytes.
+// Self-check for shr: UART send, UART receive, the comparator and SPI exchange, all 256 bytes,
+// and data_out in the clock of the last shift.
 `default_nettype none
 `timescale 1ns / 1ps
 
@@ -76,6 +77,13 @@ module shr_tb;
       do_load(v[7:0], v[0]);
       for (i = 7; i >= 0; i = i - 1) begin
         check(dout === v[i], "spi send");
+        if (i == 0) begin  // in the clock of the last shift data_out is already whole, unless a load wins
+          din = other[0]; shift = 1;
+          #1 check(data_out === other, "with shift");
+          load = 1;
+          #1 check(data_out === {v[0], other[7:1]}, "with load");
+          load = 0;
+        end
         do_shift(other[i]);
       end
       check(data_out === other, "spi recv");

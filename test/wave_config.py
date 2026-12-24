@@ -44,8 +44,7 @@ def recorder(c, cell, quiet=32):
     c.glue(13, lambda begin, y, done, quiet: begin | y & (1 ^ (done & quiet)), "glue12", "glue13", "cnt7", "glue15")  # on
     c.glue(19, lambda tick: tick, "cnt6")
     c.glue(15, lambda tick, y, edge: (tick | y) & (1 ^ edge), "cnt8", "glue15", "glue14")  # quiet
-    c.glue(17, lambda done: done, "cnt7")                                        # save
-    c.shr(2, shift="cnt6", din="in2.level", push="glue17")
+    c.shr(2, shift="cnt6", din="in2.level", push="cnt7")
 
 
 play, listen, c = Config(), Config(), Config()

@@ -51,10 +51,9 @@ c.pin(0, out="glue1", oe=1, idle_high=1)
 # The UART receiver of fabric_config.py at this speed
 c.glue(5, lambda fall, busy: fall & (1 ^ busy), "in0.fall", "glue9")                 # start
 c.glue(9, lambda start, b, done: start | b & (1 ^ done), "glue5", "glue9", "cnt3")   # busy
-c.glue(7, lambda done: done, "cnt3")                                                 # save
 c.cnt(2, period=BIT - 1, start_value=BIT // 2, start="glue5", en="glue9")
 c.cnt(3, period=8, start="glue5", en="cnt2")
-c.shr(1, lsb_first=1, shift="cnt2", din="in0.level", push="glue7")
+c.shr(1, lsb_first=1, shift="cnt2", din="in0.level", push="cnt3")
 
 if __name__ == "__main__":
     for addr, byte in c.writes():

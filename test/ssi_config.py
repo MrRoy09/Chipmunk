@@ -34,9 +34,8 @@ def reader(half):
     c.glue(1, lambda tick, clk: tick & clk, "cnt0", "glue0")                              # shift
     c.glue(7, lambda y, go, done, e: (1 ^ e) if go | done else y, "glue7", "go0", "cnt1", "txempty0")  # busy
     c.glue(3, lambda go, done, e: (go | done) & (1 ^ e), "go0", "cnt1", "txempty0")       # load
-    c.glue(4, lambda done: done, "cnt1")                                                  # save
     c.glue(5, lambda clk: 1 ^ clk, "glue0")                                               # it rests high
-    c.shr(0, load="glue3", shift="glue1", din="pin1.level", push="glue4")
+    c.shr(0, load="glue3", shift="glue1", din="pin1.level", push="cnt1")
     c.pin(0, out="glue5", oe=1, idle_high=1)
     return c
 

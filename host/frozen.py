@@ -5,9 +5,11 @@
 
 The freeze is commit 88aff10: the last one that changed the units or the wiring with protocols
 in mind. Later changes to src/ that serve no protocol in particular do not move it: the
-comparator on each SHR (match), the FSM tables in memory blocks, and the arrangement in three
-equal blocks, which gave many units of the settings files another number. None of the protocols
-counted here needs any of them; one that does must be marked as such, not counted.
+comparator on each SHR (match), the FSM tables in memory blocks, the arrangement in three
+equal blocks, which gave many units of the settings files another number, and the SHR showing its
+byte in the clock of its last shift, which took a GLUE that only delayed the push out of 13
+settings files. None of the protocols counted here needs any of them (each ran with that GLUE
+before); one that does must be marked as such, not counted.
 A protocol counts from the commit that first had its settings file
 or, for a wave worked out by the host, its function in host/waves.py. Another role of a
 protocol (I2C target, NEC in) is not counted again.

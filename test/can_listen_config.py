@@ -47,8 +47,7 @@ def add(c):
            "cnt6", "pin4.level", "glue18", "fsm2.1")                                       # the run starts again
     c.glue(15, lambda sixth, wire, before: sixth & (1 ^ wire ^ before), "cnt7", "pin4.level", "glue18")  # six equal bits
     c.glue(16, lambda on: 1 ^ on, "fsm2.0")                                               # hold the byte counter
-    c.glue(17, lambda done: done, "cnt8")                                                 # save
-    c.shr(2, shift="glue12", din="pin4.level", push="glue17")
+    c.shr(2, shift="glue12", din="pin4.level", push="cnt8")
 
 
 def parse(data):

@@ -40,8 +40,7 @@ c.glue(1, lambda tick, tck: tick & tck, "cnt0", "glue0")                        
 c.glue(5, lambda a, b: a | b, "txempty0", "txempty1")                                 # a queue is empty
 c.glue(2, lambda y, go, done, e: (1 ^ e) if go | done else y, "glue2", "go0", "cnt3", "glue5")  # busy
 c.glue(3, lambda go, done, e: (go | done) & (1 ^ e), "go0", "cnt3", "glue5")          # load both
-c.glue(4, lambda done: done, "cnt3")                                                  # save
-c.shr(0, lsb_first=1, load="glue3", shift="glue1", din="in1.level", push="glue4")
+c.shr(0, lsb_first=1, load="glue3", shift="glue1", din="in1.level", push="cnt3")
 c.shr(1, lsb_first=1, load="glue3", shift="glue1")
 c.pin(0, out="glue0", oe=1)
 c.pin(1, out="shr0", oe=1)

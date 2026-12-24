@@ -81,44 +81,44 @@ What each protocol uses, out of the number on the chip (`python3 host/usage.py`)
 | Protocol | Pins (20) | CNT (18) | GLUE (36) | SHR (6) | FSM (5) | FSM states (320 rows) | CRC (1) |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | UART send | 1 | 1 | - | 1 | - | - | - |
-| UART receive | 1 | 2 | 3 | 1 | - | - | - |
-| SPI controller | 4 | 2 | 6 | 1 | - | - | - |
-| SPI target | 4 | 1 | 5 | 1 | - | - | - |
+| UART receive | 1 | 2 | 2 | 1 | - | - | - |
+| SPI controller | 4 | 2 | 5 | 1 | - | - | - |
+| SPI target | 4 | 1 | 4 | 1 | - | - | - |
 | I2C controller, write and read | 2 | 3 | 7 | 1 | 1 | 9 | - |
 | I2S audio out | 3 | 3 | 5 | 1 | - | - | - |
 | WS2812 LED strip | 1 | 2 | 4 | 1 | 1 | 4 | - |
-| 1-Wire controller | 1 | 4 | 6 | 1 | 1 | 8 | - |
+| 1-Wire controller | 1 | 4 | 5 | 1 | 1 | 8 | - |
 | DMX512 lighting out | 1 | 2 | 2 | 1 | 1 | 5 | - |
 | PS/2 keyboard in | 2 | 3 | 2 | 1 | - | - | - |
 | NEC infrared out | 1 | 4 | 6 | 1 | 1 | 8 | - |
 | CAN frames out | 1 | 4 | 7 | 1 | 1 | 4 | 1 |
-| CAN listener | 1 | 3 | 6 | 1 | 1 | 4 | - |
+| CAN listener | 1 | 3 | 5 | 1 | 1 | 4 | - |
 | CAN receiver that acknowledges | 2 | 4 | 9 | 1 | 1 | 40 | 1 |
 | CAN sender that waits and gives way | 2 | 6 | 12 | 1 | 1 | 7 | 1 |
 | DShot600 to a motor controller | 1 | 2 | 4 | 1 | 1 | 4 | - |
 | Wiegand card reader in | 2 | 3 | 5 | 1 | - | - | - |
-| DHT22 / DHT11 sensor | 1 | 4 | 4 | 1 | - | - | - |
+| DHT22 / DHT11 sensor | 1 | 4 | 3 | 1 | - | - | - |
 | RS-485 / Modbus out | 2 | 2 | 3 | 1 | - | - | - |
 | DALI lighting out | 1 | 2 | 7 | 1 | 1 | 5 | - |
-| JTAG controller | 4 | 2 | 6 | 2 | - | - | - |
+| JTAG controller | 4 | 2 | 5 | 2 | - | - | - |
 | LIN commander, sending | 1 | 2 | 2 | 1 | 1 | 3 | - |
-| LIN commander, hearing the bus | 1 | 2 | 3 | 1 | - | - | - |
+| LIN commander, hearing the bus | 1 | 2 | 2 | 1 | - | - | - |
 | DCC model railway out | 1 | 2 | 3 | 1 | 1 | 4 | - |
-| HX711 scales | 2 | 3 | 6 | 1 | - | - | - |
-| NEC infrared in | 1 | 4 | 4 | 1 | - | - | - |
-| SWD debug port | 2 | 2 | 9 | 2 | - | - | - |
-| MDIO to an Ethernet chip | 2 | 2 | 9 | 2 | - | - | - |
-| SSI encoder | 2 | 2 | 6 | 1 | - | - | - |
+| HX711 scales | 2 | 3 | 5 | 1 | - | - | - |
+| NEC infrared in | 1 | 4 | 3 | 1 | - | - | - |
+| SWD debug port | 2 | 2 | 8 | 2 | - | - | - |
+| MDIO to an Ethernet chip | 2 | 2 | 8 | 2 | - | - | - |
+| SSI encoder | 2 | 2 | 5 | 1 | - | - | - |
 | Quadrature encoder | 2 | - | 7 | 1 | - | - | - |
 | Hobby servo | 1 | 3 | 3 | - | - | - | - |
 | 10BASE-T Ethernet out | 2 | 6 | 12 | 1 | - | - | - |
 | I2C target | 2 | 1 | 12 | 1 | 1 | 16 | - |
 | Wave player, for the codes of host/waves.py | 1 | 2 | 3 | 1 | - | - | - |
-| Wave recorder, for the codes of host/waves.py | 1 | 3 | 6 | 1 | - | - | - |
-| BiSS-C encoder | 2 | 2 | 6 | 1 | - | - | - |
+| Wave recorder, for the codes of host/waves.py | 1 | 3 | 5 | 1 | - | - | - |
+| BiSS-C encoder | 2 | 2 | 5 | 1 | - | - | - |
 | Stepper motor driver (and a pin for the direction) | 1 | 2 | 3 | - | - | - | - |
 | Two-wire wave player: TM1637, ARINC 429, MIL-STD-1553 out | 2 | 2 | 3 | 2 | - | - | - |
-| UART to SPI bridge, both ways | 6 | 6 | 12 | 3 | - | - | - |
+| UART to SPI bridge, both ways | 6 | 6 | 10 | 3 | - | - | - |
 
 Pins are 8 both ways, 7 out only and 5 in only. The units sit in three blocks, each with 6 CNTs,
 12 GLUEs and 2 SHRs; only the FSMs (2, 2, 1) and the pins (8, 7, 5) differ. A protocol has to fit
@@ -129,7 +129,7 @@ one side has to be a transfer on the other, CROSS wires carry its beginning and 
 
 Of the 666 pairs of the 37 single protocols, all fit at once but three: CAN frames out,
 the CAN receiver that acknowledges and the CAN sender that gives way each need the one CRC unit.
-Of 150 random sets each, 99% of the sets of three fit, 89% of the sets of four and 56% of the
+Of 150 random sets each, 99% of the sets of three fit, 92% of the sets of four and 61% of the
 sets of five. JTAG, SWD, MDIO, LIN and the two-wire player need two of the 6 SHRs each; Ethernet,
 the I2C target and the CAN sender that gives way fill all 12 GLUEs of a block
 (`python3 test/protocols.py`).
@@ -140,11 +140,14 @@ All of these run in simulation; none has been tried on a real device yet.
 
 42 protocols: 10 before the chip design was frozen at `88aff10` and 32 after it (17 with settings of their own, 15 worked out by the host).
 `python3 host/frozen.py` works this out from git and lists every protocol with the commit that
-added it. The freeze is `88aff10`. Three things changed on the chip after it, for no protocol in
-particular: a comparator on each SHR, the FSM tables moved into memory blocks (both below), and
-the units now sit in three equal blocks instead of two halves and a smaller third one. None of the
-42 needs any of these. The last change gave many units and pins another number, so most settings
-files changed with it, but no protocol needed another unit or another formula. One settings file changed to mend a
+added it. The freeze is `88aff10`. Four things changed on the chip after it, for no protocol in
+particular: a comparator on each SHR, the FSM tables moved into memory blocks (both below),
+the units now sit in three equal blocks instead of two halves and a smaller third one, and an SHR
+shows its byte in the clock of its last shift. None of the 42 needs any of these. The blocks gave
+many units and pins another number, so most settings files changed with them, but no protocol
+needed another unit or another formula. Before the last change a receiver spent a GLUE on storing
+its byte a clock after the last shift; 13 settings files lost that GLUE, and every protocol in
+them ran with it before. One settings file changed to mend a
 fault: the CAN listener lost a frame when its bit timer ticked in the very clock a start bit arrived. The waves come from the host: the chip plays and records them with
 exact timing but knows nothing of the protocol.
 

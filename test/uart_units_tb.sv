@@ -25,13 +25,12 @@ module uart_units_tb;
 
   // ---- receive ----
   reg rx_wire = 1;
-  wire level, fall, busy, start, r_tick, r_done, save;
+  wire level, fall, busy, start, r_tick, r_done;
   wire [7:0] rx_byte;
   pin  r_p (.clk, .rst_n, .open_drain(1'b0), .out(1'b1), .oe(1'b0), .level, .rise(), .fall,
             .pad_in(rx_wire), .pad_out(), .pad_oe());
   glue g_busy  (.clk, .rst_n, .lut(16'h000E), .in({1'b0, r_done, fall, busy}), .y(busy));  // (busy|fall)&!done
   glue g_start (.clk, .rst_n, .lut(16'h0002), .in({2'b0, busy, fall}), .y(start));         // fall&!busy
-  glue g_save  (.clk, .rst_n, .lut(16'h0002), .in({3'b0, r_done}), .y(save));              // done, 1 clock later
   cnt  r_a (.clk, .rst_n, .period(16'd519), .start_value(16'd260), .start, .en(busy), .tick(r_tick));
   cnt  r_b (.clk, .rst_n, .period(16'd8), .start_value(16'd0), .start, .en(r_tick), .tick(r_done));
   shr  r_s (.clk, .rst_n, .empty(1'b0), .lsb_first(1'b1), .start_bit(1'b0), .load(1'b0), .shift(r_tick), .din(level),
@@ -78,7 +77,7 @@ module uart_units_tb;
   // ---- checks: receive ----
   integer got = 0, r, b, len;
   always @(negedge clk)
-    if (save) begin
+    if (r_done) begin  // the clock of the last shift: the byte is already whole
       if (rx_byte !== got[7:0]) $fatal(1, "receive: got %h want %h", rx_byte, got[7:0]);
       got = got + 1;
     end
