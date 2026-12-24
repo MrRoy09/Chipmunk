@@ -26,24 +26,24 @@ module dht22_tb;
       if (r == 0) set(10'd24, 8'd0);  // CNT 3
       if (r == 3) begin               // no sensor
         #3000000 if (!rx_empty[0]) $fatal(1, "bytes without a sensor");
-        continue;
+      end else begin
+        v = r == 1 ? 40'd0 : r == 2 ? '1 : {$urandom, $urandom};
+        slow = r % 2; late = r == 1 ? 20 : r == 2 ? 200 : 20 + $urandom_range(180);
+        #(late * 1000) sensor_low = 1;
+        #(75000 + 10000 * slow) sensor_low = 0;
+        #(75000 + 10000 * slow);
+        for (i = 39; i >= 0; i = i - 1) begin
+          sensor_low = 1; #(48000 + 7000 * slow);
+          sensor_low = 0; #(v[i] ? 68000 + 7000 * slow : 22000 + 8000 * slow);
+        end
+        sensor_low = 1; #50000 sensor_low = 0;
+        #100000 @(negedge clk);
+        for (i = 4; i >= 0; i = i - 1) begin
+          take(0, b);
+          if (b !== v[8*i+:8]) $fatal(1, "round %0d byte %0d: %h, want %h", r, 4 - i, b, v[8*i+:8]);
+        end
+        if (!rx_empty[0]) $fatal(1, "more than 5 bytes");
       end
-      v = r == 1 ? 40'd0 : r == 2 ? '1 : {$urandom, $urandom};
-      slow = r % 2; late = r == 1 ? 20 : r == 2 ? 200 : 20 + $urandom_range(180);
-      #(late * 1000) sensor_low = 1;
-      #(75000 + 10000 * slow) sensor_low = 0;
-      #(75000 + 10000 * slow);
-      for (i = 39; i >= 0; i = i - 1) begin
-        sensor_low = 1; #(48000 + 7000 * slow);
-        sensor_low = 0; #(v[i] ? 68000 + 7000 * slow : 22000 + 8000 * slow);
-      end
-      sensor_low = 1; #50000 sensor_low = 0;
-      #100000 @(negedge clk);
-      for (i = 4; i >= 0; i = i - 1) begin
-        take(0, b);
-        if (b !== v[8*i+:8]) $fatal(1, "round %0d byte %0d: %h, want %h", r, 4 - i, b, v[8*i+:8]);
-      end
-      if (!rx_empty[0]) $fatal(1, "more than 5 bytes");
     end
     $display("dht22: PASS (%0d readings, and one without a sensor)", r - 1);
     $finish;
