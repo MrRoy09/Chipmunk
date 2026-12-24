@@ -25,6 +25,10 @@ UART, an SPI controller, an I2C controller, or several at once. No instructions 
 | `test/i2s_config.py` | example: I2S audio out, 16-bit stereo |
 | `test/onewire_config.py` | example: 1-Wire controller for a DS18B20 thermometer |
 | `test/bridge_config.py` | example: UART to SPI adapter, both ways, with no host after setup |
+| `test/i2c_spi_config.py` | converter: an SPI chip on an I2C bus; each I2C write is one SPI transfer |
+| `test/spi_i2c_config.py` | converter: an I2C bus for an SPI controller; each SPI transfer is one I2C transfer |
+| `test/i2c_uart_config.py` | converter: a UART on an I2C bus, both ways |
+| `test/can_uart_config.py` | converter: a CAN bus on a computer's serial port |
 | `test/can_config.py` | example: CAN data frames out, with bit stuffing and CRC |
 | `test/can_listen_config.py` | example: CAN listener; fits on the chip next to the sender |
 | `test/can_ack_config.py` | example: CAN receiver that finds the end of a frame, checks the CRC and acknowledges; an FSM of 40 states |
@@ -119,7 +123,9 @@ What each protocol uses, out of the number on the chip (`python3 host/usage.py`)
 Pins are 8 both ways, 7 out only and 5 in only. The units sit in three blocks, each with 6 CNTs,
 12 GLUEs and 2 SHRs; only the FSMs (2, 2, 1) and the pins (8, 7, 5) differ. A protocol has to fit
 in one block. Three CROSS wires from each block, and a link from any RX FIFO to any TX FIFO,
-connect protocols in different blocks.
+connect protocols in different blocks. That makes converters that need no host once they are set
+up: five so far, between UART, SPI, I2C and CAN. The links carry the bytes; where a transfer on
+one side has to be a transfer on the other, CROSS wires carry its beginning and end.
 
 Of the 666 pairs of the 37 single protocols, all fit at once but three: CAN frames out,
 the CAN receiver that acknowledges and the CAN sender that gives way each need the one CRC unit.

@@ -13,7 +13,7 @@ from chipmunk import Config  # noqa: E402
 
 
 
-def target(address):
+def target(address, link=None):
     if not 0 <= address < 128:
         raise ValueError("an address has 7 bits")
     c = Config()
@@ -49,7 +49,7 @@ def target(address):
            "pin1.rise", "pin2.level", "glue0", "glue1")                                       # the last address bit: a read
     c.glue(6, lambda done, i: done & i, "cnt0", "fsm0.0")                                     # save
     c.glue(9, lambda pull, out, d: (pull | d) if out else 1 ^ pull, "fsm0.1", "fsm0.2", "shr0")  # SDA
-    c.shr(0, load="glue4", shift="glue3", din="pin2.level", push="glue6")
+    c.shr(0, load="glue4", shift="glue3", din="pin2.level", push="glue6", link=link)
     c.pin(2, out="glue9", oe=1, open_drain=1)
     return c
 

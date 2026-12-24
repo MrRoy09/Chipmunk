@@ -25,7 +25,7 @@ sim: test/.venv
 
 # One target per testbench, so `make -j12 unit` runs them side by side.
 # The slow ones come first, so that a parallel run does not end waiting for one.
-UNIT_TESTS := chip block servo i2c_target quadrature ethernet dht22 wiegand dali can_listen nec can onewire place i2c_read i2c_units fabric cnt shr pin glue fifo fsm_ram host_port crc uart_units spi_units spi_burst ws2812 spi_target i2s link bridge dmx ps2 rs485 dshot jtag lin dcc hx711 nec_listen can_ack can_arb swd mdio ssi biss stepper pair wave match waves
+UNIT_TESTS := i2c_spi chip block servo i2c_target quadrature ethernet dht22 wiegand dali can_listen nec can onewire place i2c_read i2c_units fabric cnt shr pin glue fifo fsm_ram host_port crc uart_units spi_units spi_burst ws2812 spi_target i2s link bridge dmx ps2 rs485 dshot jtag lin dcc hx711 nec_listen can_ack can_arb swd mdio ssi biss stepper pair wave match spi_i2c i2c_uart can_uart waves
 
 unit: $(UNIT_TESTS:%=unit-%)
 

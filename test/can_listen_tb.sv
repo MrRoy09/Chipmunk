@@ -4,7 +4,10 @@
 `default_nettype none
 `timescale 1ns / 1ps
 
-module can_listen_tb;
+`ifndef BENCH
+  `define BENCH can_listen_tb  // can_uart_tb.sv uses it too
+`endif
+module `BENCH;
   localparam realtime CLK = 16.667;
   reg clk = 0, rst_n = 0;
   always #(CLK / 2) clk = ~clk;
@@ -19,17 +22,30 @@ module can_listen_tb;
   wire [47:0] rx_data;
   wire [7:0] pad_out, pad_oe;
   fabric dut (.*, .rx_overflow(), .only_in(5'h1F), .only_out(), .pad_in({3'b111, line, 4'hF}));
-  always @(negedge clk) if (pad_oe != 0) $fatal(1, "a listener drives the bus");
 
-  // ---- the host reads bytes as they come ----
   reg [7:0] heard[32];
   integer nheard = 0;
+`ifdef VIA_UART
+  // ---- the computer: 2 Mbaud on pin 6, and the host is silent ----
+  wire uart = pad_oe[6] ? pad_out[6] : 1'b1;
+  integer b;
+  always @(negedge clk) if (pad_oe & 8'hBF) $fatal(1, "drives another pin");
+  always @(negedge uart) begin
+    #250 if (uart) $fatal(1, "bad start bit");
+    for (b = 0; b < 8; b = b + 1) #500 heard[nheard][b] = uart;
+    #500 if (!uart) $fatal(1, "bad stop bit");
+    nheard = nheard + 1;
+  end
+`else
+  always @(negedge clk) if (pad_oe != 0) $fatal(1, "a listener drives the bus");
+  // ---- the host reads bytes as they come ----
   always @(negedge clk) begin
     rx_pop = 0;
     if (!rx_empty[2] && rx_clear == 0) begin
       heard[nheard] = rx_data[23:16]; nheard = nheard + 1; rx_pop = 6'b000100;
     end
   end
+`endif
 
   // ---- the sender ----
   realtime bit_ns = 1000;

@@ -32,17 +32,17 @@ def uart_receive(c):
     c.shr(1, lsb_first=1, shift="cnt2", din="in0.level", push="glue7")
 
 
-def i2c(c):
+def i2c(c, go="go2", load="glue16", link=None):
     # I2C controller, 380 kHz, lane 2. SCL pin4, SDA pin5.
     # Write: queue address*2, then the data. Read: queue address*2+1, then one 0xFF
     # per byte wanted. RX FIFO 2 gets every byte on the wire, the address first.
     # FSM outputs: 0 SDA level, 1 SDA from SHR, 2 SCL level, 3 SCL running
     # 0 and 1 together: SDA low while TX FIFO 2 has more, else let go (the answer to a read)
     # 1 and 2 together: this byte is the address
-    c.cnt(6, period=78, start="go2", en=1)
-    c.cnt(7, period=7, start="go2", en="glue14")
-    c.fsm(2, ["go2", "cnt6", "glue13", "cnt7", "glue15", "glue19"], {
-        "idle":    ("go2", "start a", 0b0101),
+    c.cnt(6, period=78, start=go, en=1)
+    c.cnt(7, period=7, start=go, en="glue14")
+    c.fsm(2, [go, "cnt6", "glue13", "cnt7", "glue15", "glue19"], {
+        "idle":    (go, "start a", 0b0101),
         "start a": ("cnt6", "start b", 0b0100),
         "start b": ("cnt6", "address", 0b0000),
         "address": ("cnt7", "ack", 0b1110),
@@ -65,7 +65,7 @@ def i2c(c):
     # Save the byte 1.5 half periods into the 9th clock. SCL falling restarts the count;
     # when idle that comes every half period, so it never gets there.
     c.cnt(9, period=118, start="glue13", en="fsm2.0")
-    c.shr(2, load="glue16", shift="glue14", din="pin5.level", push="cnt9")
+    c.shr(2, load=load, shift="glue14", din="pin5.level", push="cnt9", link=link)
     c.pin(4, out="glue12", oe=1, open_drain=1)
     c.pin(5, out="glue17", oe=1, open_drain=1)
 

@@ -13,7 +13,7 @@ import random
 import re
 from collections import Counter
 
-from chipmunk import LANE, UNITS, Config, first, fsm_inputs, fsm_places, glue_places
+from chipmunk import LANE, UNITS, Config, first, fsm_inputs, fsm_places, glue_places, locate
 
 KINDS = ("cnt", "glue", "shr", "fsm", "pin", "out", "in")
 SIGNAL = re.compile(r"(cnt|glue|shr|fsm|pin|in|go|txempty|rxfull|match)(\d+)")
@@ -135,6 +135,18 @@ class Protocol:
             elif was == "out" and kind == "pin":
                 kw["oe"] = 1
             getattr(chip, kind)(int(n), *args, **kw)
+
+
+def move(chip, config, block, **pads):
+    """Add config to chip in this block. Every unit keeps its place in the block, so nothing
+    can clash that did not before. pads gives pins another place, as in pin0="out3".
+    link= is not changed: it names the RX FIFO on the whole chip."""
+    protocol = Protocol(config)
+    new = {}
+    for u in protocol.units:
+        kind, n = re.fullmatch(r"([a-z]+)(\d+)", u).groups()
+        new[u] = pads.get(u) or f"{kind}{first(kind, block) + locate(kind, int(n))[1]}"
+    protocol.add(chip, new)
 
 
 def fill(block, mine, rng, orders=12, tries=4):

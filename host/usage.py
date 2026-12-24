@@ -106,7 +106,8 @@ def table():
     rows = {}
     for path in sorted((ROOT / "test").glob("*_config.py")):
         name = path.stem.removesuffix("_config")
-        if name in ("link", "place", "block", "match"):  # tests of the hardware, not protocols
+        if name in ("link", "place", "block", "match",  # tests of the hardware, not protocols
+                    "i2c_spi", "spi_i2c", "i2c_uart", "can_uart"):  # converters, built from the others
             continue
         c = importlib.import_module(path.stem).c
         for g in c.groups():
