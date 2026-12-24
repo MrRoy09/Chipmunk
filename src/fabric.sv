@@ -212,7 +212,7 @@ module fabric (
     end
     wire [7:0] tx_byte, rx_byte;
     shr u (.clk, .rst_n, .lsb_first(r[0]), .start_bit(r[1]), .load, .shift, .din,
-           .data_in(tx_byte), .match_value(r[47:40]), .match_mask(r[55:48]),
+           .empty(tx_empty[s]), .data_in(tx_byte), .match_value(r[47:40]), .match_mask(r[55:48]),
            .dout(dout[s]), .data_out(rx_byte), .match(match[s]));
     fifo tx (.clk, .rst_n, .clear(tx_clear[s]), .push(push_tx),
              .data_in(tx_in), .pop(load), .data_out(tx_byte),

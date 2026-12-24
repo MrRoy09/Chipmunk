@@ -37,7 +37,7 @@ module spi_burst_tb;
   glue g_cs    (.clk, .rst_n, .lut(16'hF111), .in({empty, done, go, busy}), .y(cs_i));      // the opposite
   glue g_load  (.clk, .rst_n, .lut(16'h00F2), .in({1'b0, go, empty, done}), .y(load));      // go|(done&!empty)
   glue g_save  (.clk, .rst_n, .lut(16'h0002), .in({3'b0, done}), .y(save));                 // done, 1 clock later
-  shr  s (.clk, .rst_n, .lsb_first(1'b0), .start_bit(1'b0), .load, .shift, .din(miso_i),
+  shr  s (.clk, .rst_n, .empty(1'b0), .lsb_first(1'b0), .start_bit(1'b0), .load, .shift, .din(miso_i),
           .data_in(tx_data), .dout(mosi_i), .data_out(rx_data));
   fifo tx (.clk, .rst_n, .clear(1'b0), .push(h_push), .data_in(h_byte), .pop(load), .data_out(tx_data), .empty, .full());
   fifo rx (.clk, .rst_n, .clear(1'b0), .push(save), .data_in(rx_data), .pop(h_pop), .data_out(h_read), .empty(rx_empty), .full());

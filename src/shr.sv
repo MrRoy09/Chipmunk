@@ -3,6 +3,8 @@
 // load takes data_in and wins over shift. Each shift moves one bit out towards
 // dout and takes din into the empty end. lsb_first picks the direction.
 // start_bit inserts one extra 0 ahead of the byte (UART start bit).
+// A load while empty is high finds no byte waiting: it fills the register with 1s and
+// inserts no 0, so the line stays idle.
 //
 // match is 1 while every bit that match_mask picks equals the same bit of match_value.
 // It looks at the register on every clock, so it is only "this byte" at the moment a
@@ -19,6 +21,7 @@ module shr (
     input  wire       load,
     input  wire       shift,
     input  wire       din,
+    input  wire       empty,      // data_in is not a byte
     input  wire [7:0] data_in,
     input  wire [7:0] match_value,
     input  wire [7:0] match_mask,
@@ -42,8 +45,8 @@ module shr (
       bits <= '1;
       lead <= 1'b1;
     end else if (load) begin
-      bits <= data_in;
-      lead <= 1'b0;
+      bits <= empty ? 8'hFF : data_in;
+      lead <= empty;
     end else if (shift) begin
       bits <= lsb_first ? {din, bits[7:1]} : {bits[6:0], din};
       lead <= exit_bit;

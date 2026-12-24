@@ -18,7 +18,7 @@ module uart_units_tb;
   wire t_tick, t_done, t_bit, tx_wire, tx_oe;
   cnt t_a (.clk, .rst_n, .period(16'd519), .start_value(16'd0), .start(load), .en(1'b1), .tick(t_tick));
   cnt t_b (.clk, .rst_n, .period(16'd9), .start_value(16'd0), .start(load), .en(t_tick), .tick(t_done));
-  shr t_s (.clk, .rst_n, .lsb_first(1'b1), .start_bit(1'b1), .load, .shift(t_tick), .din(1'b1),
+  shr t_s (.clk, .rst_n, .empty(1'b0), .lsb_first(1'b1), .start_bit(1'b1), .load, .shift(t_tick), .din(1'b1),
            .data_in(tx_byte), .dout(t_bit), .data_out());
   pin t_p (.clk, .rst_n, .open_drain(1'b0), .out(t_bit), .oe(1'b1), .level(), .rise(), .fall(),
            .pad_in(1'b1), .pad_out(tx_wire), .pad_oe(tx_oe));
@@ -34,7 +34,7 @@ module uart_units_tb;
   glue g_save  (.clk, .rst_n, .lut(16'h0002), .in({3'b0, r_done}), .y(save));              // done, 1 clock later
   cnt  r_a (.clk, .rst_n, .period(16'd519), .start_value(16'd260), .start, .en(busy), .tick(r_tick));
   cnt  r_b (.clk, .rst_n, .period(16'd8), .start_value(16'd0), .start, .en(r_tick), .tick(r_done));
-  shr  r_s (.clk, .rst_n, .lsb_first(1'b1), .start_bit(1'b0), .load(1'b0), .shift(r_tick), .din(level),
+  shr  r_s (.clk, .rst_n, .empty(1'b0), .lsb_first(1'b1), .start_bit(1'b0), .load(1'b0), .shift(r_tick), .din(level),
             .data_in(8'h00), .dout(), .data_out(rx_byte));
 
   // The same busy from the FSM unit with two rows, checked against the GLUE.

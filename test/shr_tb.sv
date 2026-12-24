@@ -3,7 +3,7 @@
 `timescale 1ns / 1ps
 
 module shr_tb;
-  reg clk = 0, rst_n = 0, lsb_first = 1, start_bit = 1, load = 0, shift = 0, din = 1;
+  reg clk = 0, rst_n = 0, lsb_first = 1, start_bit = 1, load = 0, shift = 0, din = 1, empty = 0;
   reg [7:0] data_in = 0, match_value = 0, match_mask = 0;
   wire dout, match;
   wire [7:0] data_out;
@@ -80,7 +80,17 @@ module shr_tb;
       end
       check(data_out === other, "spi recv");
     end
-    $display("shr: PASS (256 bytes: uart send, uart receive, comparator, spi exchange)");
+    // A load with nothing waiting: the line stays idle, with and without a start bit.
+    empty = 1;
+    for (v = 0; v < 2; v = v + 1) begin
+      start_bit = v[0];
+      do_load(8'h00, 1'b0);
+      for (i = 0; i < 10; i = i + 1) begin
+        check(dout, "empty load");
+        do_shift(1'b1);
+      end
+    end
+    $display("shr: PASS (256 bytes: uart send, uart receive, comparator, spi exchange; an empty load)");
     $finish;
   end
 endmodule

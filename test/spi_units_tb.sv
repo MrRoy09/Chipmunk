@@ -32,7 +32,7 @@ module spi_units_tb;
   glue g_shift (.clk, .rst_n, .lut(16'h0008), .in({2'b0, sck_i, tick}), .y(shift));        // tick & SCK
   glue g_busy  (.clk, .rst_n, .lut(16'h000E), .in({1'b0, done, start, busy}), .y(busy));   // (busy|start)&!done
   glue g_cs    (.clk, .rst_n, .lut(16'hFFF1), .in({1'b0, done, start, busy}), .y(cs_i));   // !((busy|start)&!done)
-  shr  s (.clk, .rst_n, .lsb_first(1'b0), .start_bit(1'b0), .load(start), .shift, .din(miso_i),
+  shr  s (.clk, .rst_n, .empty(1'b0), .lsb_first(1'b0), .start_bit(1'b0), .load(start), .shift, .din(miso_i),
           .data_in(tx_byte), .dout(mosi_i), .data_out(rx_byte));
 
   tri1 cs;    // pull-up keeps the sensor unselected until we drive

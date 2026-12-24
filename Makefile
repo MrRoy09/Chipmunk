@@ -26,16 +26,24 @@ sim: test/.venv
 
 # One target per testbench, so `make -j12 unit` runs them side by side.
 # The slow ones come first, so that a parallel run does not end waiting for one.
-UNIT_TESTS := servo i2c_target quadrature ethernet dht22 wiegand dali can_listen nec can onewire place i2c_read crossbar i2c_units fabric cnt shr pin glue fifo fsm_ram host_port crc uart_units spi_units spi_burst ws2812 spi_target i2s link cross bridge dmx ps2 rs485 dshot jtag lin dcc hx711 nec_listen can_ack can_arb swd mdio ssi biss stepper pair wave match waves
+UNIT_TESTS := next block servo i2c_target quadrature ethernet dht22 wiegand dali can_listen nec can onewire place i2c_read crossbar i2c_units fabric cnt shr pin glue fifo fsm_ram host_port crc uart_units spi_units spi_burst ws2812 spi_target i2s link cross bridge dmx ps2 rs485 dshot jtag lin dcc hx711 nec_listen can_ack can_arb swd mdio ssi biss stepper pair wave match waves
 
 unit: $(UNIT_TESTS:%=unit-%)
+
+# The three-block chip in src/next/, until it takes the place of the files in src/.
+NEXT := $(UNITS) src/block.sv src/next/fabric.sv src/next/host_port.sv src/next/tt_um_mrroy09_chipmunk.sv
+unit-next:
+	verilator --lint-only -Wall -Wno-DECLFILENAME $(NEXT) src/ram_box.v --top-module tt_um_mrroy09_chipmunk
+	@mkdir -p test/sim_build
+	@iverilog -g2012 -DFUNCTIONAL -s chip_tb -o test/sim_build/chip_tb $(NEXT) $(RAM_MODEL) test/next/chip_tb.sv
+	@vvp -n test/sim_build/chip_tb
 
 unit-waves:
 	@python3 host/waves.py
 
 unit-%:
 	@mkdir -p test/sim_build
-	@iverilog -g2012 -DFUNCTIONAL -I test -s $*_tb -o test/sim_build/$*_tb src/fabric.sv src/host_port.sv $(UNITS) $(RAM_MODEL) src/uart_tx.sv test/$*_tb.sv
+	@iverilog -g2012 -DFUNCTIONAL -I test -s $*_tb -o test/sim_build/$*_tb src/fabric.sv src/block.sv src/host_port.sv $(UNITS) $(RAM_MODEL) src/uart_tx.sv test/$*_tb.sv
 	@python3 $(if $(filter crossbar,$*),test/crossbar_map.py,$(firstword $(wildcard test/$*_config.py) test/fabric_config.py)) > test/sim_build/$*.hex
 	@vvp -n test/sim_build/$*_tb +cfg=test/sim_build/$*.hex
 

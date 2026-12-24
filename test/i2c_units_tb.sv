@@ -50,7 +50,7 @@ module i2c_units_tb;
   glue g_ok    (.clk, .rst_n, .lut(16'h0001), .in({2'b0, sda_level, empty}), .y(ok));           // SDA low & FIFO not empty
   glue g_load  (.clk, .rst_n, .lut(16'h0008), .in({scl_lvl, data, ok, falling}), .y(load));     // after Start A, and after ACK
   glue g_sda   (.clk, .rst_n, .lut(16'h00AC), .in({1'b0, data, sda_lvl, dout}), .y(sda_i));     // data ? SHR : level
-  shr  s (.clk, .rst_n, .lsb_first(1'b0), .start_bit(1'b0), .load, .shift, .din(1'b1),
+  shr  s (.clk, .rst_n, .empty(1'b0), .lsb_first(1'b0), .start_bit(1'b0), .load, .shift, .din(1'b1),
           .data_in(tx_data), .dout, .data_out());
   fifo tx (.clk, .rst_n, .clear(h_clear), .push(h_push), .data_in(h_byte), .pop(load), .data_out(tx_data), .empty, .full());
 
