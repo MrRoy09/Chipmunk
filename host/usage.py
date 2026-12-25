@@ -48,6 +48,8 @@ NAMES = {
     ("quadrature", (0, 1)): "Quadrature encoder",
     ("servo", (0,)): "Hobby servo",
     ("ethernet", (0, 1)): "10BASE-T Ethernet out",
+    ("ethernet_rx", ("in0",)): "10BASE-T Ethernet in",
+    ("usb", (0, 1)): "Low-speed USB device (two blocks)",
     ("i2c_target", (1, 2)): "I2C target",
     ("wave", (0,)): "Wave player, for the codes of host/waves.py",
     ("wave", ("in2",)): "Wave recorder, for the codes of host/waves.py",

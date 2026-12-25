@@ -50,6 +50,8 @@ UART, an SPI controller, an I2C controller, or several at once. No instructions 
 | `test/swd_config.py` | example: SWD, to debug ARM chips |
 | `test/mdio_config.py` | example: MDIO, to set up Ethernet chips |
 | `test/ethernet_config.py` | example: 10BASE-T Ethernet out, with link pulses |
+| `test/ethernet_rx_config.py` | example: 10BASE-T Ethernet in |
+| `test/usb_config.py` | example: a low-speed USB device; the host program answers the requests |
 | `test/ssi_config.py` | example: SSI absolute encoder |
 | `test/quadrature_config.py` | example: quadrature encoder, counts steps both ways |
 | `test/servo_config.py` | example: hobby servo |
@@ -112,6 +114,8 @@ What each protocol uses, out of the number on the chip (`python3 host/usage.py`)
 | Quadrature encoder | 2 | - | 7 | 1 | - | - | - |
 | Hobby servo | 1 | 3 | 3 | - | - | - | - |
 | 10BASE-T Ethernet out | 2 | 6 | 12 | 1 | - | - | - |
+| 10BASE-T Ethernet in | 1 | 3 | 4 | 1 | - | - | - |
+| Low-speed USB device (two blocks) | 2 | 6 | 14 | 3 | 1 | 59 | - |
 | I2C target | 2 | 1 | 12 | 1 | 1 | 16 | - |
 | Wave player, for the codes of host/waves.py | 1 | 2 | 3 | 1 | - | - | - |
 | Wave recorder, for the codes of host/waves.py | 1 | 3 | 5 | 1 | - | - | - |
@@ -127,11 +131,12 @@ connect protocols in different blocks. That makes converters that need no host o
 up: five so far, between UART, SPI, I2C and CAN. The links carry the bytes; where a transfer on
 one side has to be a transfer on the other, CROSS wires carry its beginning and end.
 
-Of the 666 pairs of the 37 single protocols, all fit at once but three: CAN frames out,
+Of the 703 pairs of the 38 single protocols, all fit at once but three: CAN frames out,
 the CAN receiver that acknowledges and the CAN sender that gives way each need the one CRC unit.
-Of 150 random sets each, 99% of the sets of three fit, 92% of the sets of four and 61% of the
-sets of five. JTAG, SWD, MDIO, LIN and the two-wire player need two of the 6 SHRs each; Ethernet,
-the I2C target and the CAN sender that gives way fill all 12 GLUEs of a block
+Of 150 random sets each, all the sets of three fit, 88% of the sets of four and 63% of the
+sets of five. JTAG, SWD, MDIO, LIN and the two-wire player need two of the 6 SHRs each; Ethernet out,
+the I2C target and the CAN sender that gives way fill all 12 GLUEs of a block. The USB device is
+not among the 38: it takes a whole block and part of a second, and the placer handles one block
 (`python3 test/protocols.py`).
 
 All of these run in simulation; none has been tried on a real device yet.
@@ -160,10 +165,38 @@ Each FSM keeps its table in a 64x16 memory block of the kit instead of in regist
 for each of the five FSMs, 320 in all, where there were 56. A row waits for one input, then
 goes to a row of its choice if a second input is 1, else to the row below it. The host loads a
 table like any other registers, while the FSM's block stands still; reset does not clear the tables.
-The longest table so far, the CAN receiver that acknowledges, has 40 states and takes 44 rows;
+The longest table so far, the USB device, has 59 states and takes 63 rows;
 the FSMs before the blocks held 16 states.
 
 Not done yet: I2C controller repeated start and clock stretching.
+
+### USB and Ethernet
+
+Both came after the chip was final, as settings only. Neither is among the 42 above: the USB
+device needs the comparator and the long FSM table, and Ethernet in is the other side of a
+protocol already counted.
+
+**Low-speed USB device** (`test/usb_config.py`, 1.5 Mbit/s, a bit is 40 clocks). The chip finds
+the bits from the edges of D-, takes out and puts in the stuffed bits, and stores every packet. It
+sends ACK after a SETUP or OUT with data to its address, and after an IN the packet the host
+program left in the TX FIFO, or NAK if there is none. These answers are due within 6.5 bit
+times (4.3 us), too soon for a program behind an SPI port; the chip's begin 2.2 to 5.2 bit times
+after the host's packet. Everything slower is the host program's: descriptors, the 16-bit
+checksums, the address. In `test/test.py` a model of a USB port sets up a keyboard as Linux
+would and reads two key presses from it. Limits: the chip says ACK before the checksum of a
+packet is checked (the CRC unit cannot check a checksum that is sent upside down, as USB's are),
+so the host program can only drop a damaged packet, not have it sent again; every endpoint
+shares one TX FIFO; a bus reset is not reported. It takes every unit of one block, and 2 GLUEs
+and an SHR of a second.
+
+**10BASE-T Ethernet in** (`test/ethernet_rx_config.py`). A bit is 6 clocks. Each edge in the
+middle of a bit starts a wait of 4 clocks, then the SHR takes the line: the first half of the
+next bit. The comparator finds the start of the frame, and the frame ends when the line has been
+still for 2 bits. Frames of 64 to 1518 bytes arrive whole with the sender's clock 1% off. Limit:
+an edge may be 8 ns off its place, where the standard asks for 13.5 ns; 6 samples a bit allow no
+more. The host must read at 10 Mbit/s to keep up with a long frame.
+
+Neither has been tried on a real cable.
 
 ### Not supported
 
@@ -171,8 +204,7 @@ Protocols that other chips of this kind offer, or that people ask for, and why t
 
 | Protocol | Why not |
 | --- | --- |
-| USB, as a working device or host | an answer is due within about 5 us of a packet; nothing on the chip can check the packet and choose the answer, and the host is too slow |
-| 10BASE-T Ethernet in | not worked out: finding the bits takes a clock that follows the edges at 6 clocks per bit |
+| USB host | not worked out: the device side takes more than a block |
 | 100 Mbit/s Ethernet, USB high speed, HDMI, RMII | faster than a 60 MHz chip can go |
 | QSPI, SD cards in 4-bit mode, LPC, parallel buses | an SHR handles one wire, and 4 or 8 of them would have to run in step |
 | CAN FD | its checksums have 17 and 21 bits, the CRC has 16; the rate also changes inside a frame |

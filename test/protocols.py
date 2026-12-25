@@ -22,6 +22,7 @@ import dshot_config  # noqa: E402
 import fabric_config  # noqa: E402
 import dcc_config  # noqa: E402
 import ethernet_config  # noqa: E402
+import ethernet_rx_config  # noqa: E402
 import hx711_config  # noqa: E402
 import i2c_target_config  # noqa: E402
 import i2s_config  # noqa: E402
@@ -65,6 +66,7 @@ PROTOCOLS = {
     "quadrature": quadrature_config.c, "servo": servo_config.c, "ethernet": ethernet_config.c,
     "i2c_target": i2c_target_config.c, "wave_out": wave_config.play, "wave_in": wave_config.listen,
     "biss": biss_config.c, "stepper": stepper_config.c, "pair": pair_config.c,
+    "ethernet_rx": ethernet_rx_config.c,
 }
 
 

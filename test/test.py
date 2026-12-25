@@ -12,7 +12,8 @@ from pathlib import Path
 
 import cocotb
 from cocotb.clock import Clock
-from cocotb.triggers import ClockCycles, FallingEdge, First, RisingEdge, Timer, with_timeout
+from cocotb.triggers import ClockCycles, FallingEdge, First, RisingEdge, Timer, ValueChange, with_timeout
+from cocotb.utils import get_sim_time
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "host"))
 sys.path.insert(0, str(Path(__file__).parent))
@@ -27,11 +28,13 @@ from place import place  # noqa: E402
 from protocols import PROTOCOLS  # noqa: E402
 import dshot_config  # noqa: E402
 import ethernet_config  # noqa: E402
+import ethernet_rx_config  # noqa: E402
 import hx711_config  # noqa: E402
 import i2c_target_config  # noqa: E402
 import jtag_config  # noqa: E402
 import match_config  # noqa: E402
 import ps2_config  # noqa: E402
+import usb_config as usb  # noqa: E402
 import wave_config  # noqa: E402
 import waves  # noqa: E402
 import wiegand_config  # noqa: E402
@@ -48,6 +51,7 @@ class Host:
 
     def __init__(self, dut, half_ps=97_000):  # about 5 MHz
         self.dut, self.half = dut, half_ps
+        self.late = False  # take MISO as SCK falls: the chip answers up to 50 ns after the fall before
 
     def _drive(self, cs, sck, mosi):
         self.dut.ui_in.value = cs | sck << 1 | mosi << 2
@@ -62,9 +66,10 @@ class Host:
                 bit = byte >> i & 1
                 self._drive(0, 0, bit)
                 await Timer(self.half, "ps")
-                got = got << 1 | int(self.dut.uo_out.value) & 1
+                early = int(self.dut.uo_out.value) & 1
                 self._drive(0, 1, bit)
                 await Timer(self.half, "ps")
+                got = got << 1 | (int(self.dut.uo_out.value) & 1 if self.late else early)
             reply.append(got)
         self._drive(0, 0, 0)
         await Timer(self.half, "ps")
@@ -1104,6 +1109,378 @@ async def test_ethernet_i2c_target(dut):
         assert await four.read("i2c_target", 7) == told
         await Timer(10, "us")
     await four.nothing_left()
+
+
+async def ethernet_sender(dut, wire, data, bit_ps):
+    """RD-, the inverse of the line: each bit is itself, then its inverse. Low for 300 ns ends it."""
+    for byte in data:
+        for i in range(8):
+            drive(dut, wire, byte >> i & 1)
+            await Timer(bit_ps // 2, "ps")
+            drive(dut, wire, 1 ^ byte >> i & 1)
+            await Timer(bit_ps - bit_ps // 2, "ps")
+    drive(dut, wire, 0)
+    await Timer(300, "ns")
+    drive(dut, wire, 1)
+
+
+@cocotb.test(timeout_time=8, timeout_unit="ms")
+async def test_ethernet_both_ways(dut):
+    """A station: it receives a frame, then sends one and hears its own start."""
+    four = Four(dut, "ethernet", "ethernet_rx")
+    await four.start()
+    lane, (rd,) = four.lane("ethernet_rx"), four.wires("ethernet_rx", "in0")
+    four.host.late = True
+    rng = random.Random(12)
+    for size, half, bit in ((46, 50_000, 100_010), (1500, 50_010, 99_990)):  # clocks 0.01% and 0.03% apart
+        four.host.half = half
+        frame = ethernet_config.frame([2, 0, 0, 0, 0, 2], [2, 0, 0, 0, 0, 1], 0x0800, rng.randbytes(size))
+        sender = cocotb.start_soon(ethernet_sender(dut, rd, frame, bit))
+        while not (await four.host.message([7 << 5]))[0] >> lane & 1:  # is a byte waiting?
+            pass
+        data = await four.host.read(lane, len(frame))
+        assert ethernet_rx_config.body(data) == bytes(frame[8:-4])
+        await sender
+        await Timer(10, "us")
+        await four.nothing_left()
+
+    async def loop():  # what a line receiver gives when RD is wired to TD
+        tdp = getattr(dut, four.wires("ethernet", 0)[0])
+        while True:
+            drive(dut, rd, 1 ^ int(tdp.value))
+            await First(RisingEdge(tdp), FallingEdge(tdp))
+    cocotb.start_soon(loop())
+    four.host.half = 50_010
+    frame = ethernet_config.frame([0xFF] * 6, [2, 0, 0, 0, 0, 1], 0x0806, rng.randbytes(46))
+    heard = cocotb.start_soon(ethernet_bytes(dut, four.wires("ethernet", 0, 1), len(frame)))
+    await four.push("ethernet", frame[:8])
+    await four.go("ethernet")
+    await four.push("ethernet", frame[8:])
+    assert await heard == frame
+    await Timer(10, "us")
+    assert await four.host.read(lane, 8) == frame[8:16]  # all the FIFO holds: nobody read meanwhile
+    assert (await four.host.message(cm.status()))[4] == 1 << lane, "the rest was not counted as lost"
+    await four.host.message(cm.clear_rx(lane))
+    await four.nothing_left()
+
+
+# ---- low-speed USB: a host on the wires, and the program of the microcontroller beside the chip ----
+
+USB_BIT = 40 * CLK_PS
+
+
+class UsbPort:
+    """A computer's USB port. D+ is p0 and D- p1; the chip's pull-up on D- is the testbench's."""
+
+    def __init__(self, dut, bit_ps=USB_BIT):
+        self.dut, self.bit, self.driving, self.gaps = dut, bit_ps, False, []
+        cocotb.start_soon(self._pull_down())
+
+    async def _pull_down(self):
+        """The port's resistor: D+ is low while nobody drives it."""
+        while True:
+            if not self.driving:
+                partner(self.dut, 0, None if int(self.dut.uio_oe.value) & 1 else 0)
+            await ValueChange(self.dut.uio_oe)
+
+    def _wires(self, plus, minus):
+        partner(self.dut, 0, plus)
+        partner(self.dut, 1, minus)
+
+    async def _end(self):
+        self._wires(0, 0)
+        await Timer(2 * self.bit, "ps")
+        self._wires(0, 1)
+        self.ended = get_sim_time("ps")
+        await Timer(self.bit, "ps")
+        self.driving = False
+        self._wires(None if int(self.dut.uio_oe.value) & 1 else 0, None)
+
+    async def send(self, data):
+        """A packet, SYNC to checksum, then the end of packet."""
+        self.driving = True
+        k, ones = 0, 0
+        for byte in data:
+            for i in range(8):
+                ones = ones + 1 if byte >> i & 1 else 0
+                k ^= 1 ^ byte >> i & 1
+                self._wires(k, 1 ^ k)
+                await Timer(self.bit, "ps")
+                if ones == 6:  # a stuffed 0
+                    k, ones = 1 ^ k, 0
+                    self._wires(k, 1 ^ k)
+                    await Timer(self.bit, "ps")
+        await self._end()
+
+    async def wait(self, us):
+        """A quiet bus: only the end of packet that a port sends every millisecond."""
+        while us > 0:
+            await Timer(min(us, 1000), "us")
+            us -= 1000
+            if us > 0:
+                self.driving = True
+                await self._end()
+
+    async def receive(self):
+        """The chip's answer with its SYNC, or None if there is none within 18 bit times.
+        Checks when it starts, that both wires always differ, how it ends, and that the chip lets go."""
+        plus, minus = self.dut.p0, self.dut.p1
+        if await First(fell := FallingEdge(minus), Timer(18 * self.bit, "ps")) is not fell:
+            return None
+        gap = (get_sim_time("ps") - self.ended) / USB_BIT
+        assert 2 <= gap <= 6.5, f"the answer began {gap:.2f} bit times after the end of the packet"
+        wire = []
+        await Timer(USB_BIT // 2, "ps")
+        while int(plus.value) or int(minus.value):
+            assert int(plus.value) != int(minus.value), "both wires high"
+            wire.append(int(plus.value))
+            assert len(wire) < 120, f"no end of packet: {wire}"
+            if await First(change := ValueChange(minus), Timer(USB_BIT, "ps")) is change:
+                await Timer(USB_BIT // 2, "ps")
+        await Timer(USB_BIT, "ps")
+        assert not int(plus.value) and not int(minus.value), "the end of packet is shorter than 2 bits"
+        await Timer(USB_BIT, "ps")
+        assert (int(plus.value), int(minus.value)) == (0, 1), "the end of packet is longer than 2 bits"
+        await Timer(USB_BIT, "ps")
+        assert not int(self.dut.uio_oe.value) & 3, "the chip still drives the bus"
+        self.ended = get_sim_time("ps") - USB_BIT * 3 // 2
+        bits, before, ones = [], 0, 0
+        for k in wire:
+            bit, before = int(k == before), k
+            if ones == 6:
+                assert not bit, "seven 1s in a row"
+                ones = 0
+                continue
+            bits.append(bit)
+            ones = ones + 1 if bit else 0
+        assert len(bits) % 8 == 0, f"{len(bits)} bits"
+        self.gaps.append((gap, len(bits) > 16))
+        return [sum(b << i for i, b in enumerate(bits[n:n + 8])) for n in range(0, len(bits), 8)]
+
+    def log_gaps(self):
+        for long, name in ((False, "ACK and NAK"), (True, "queued packets")):
+            gaps = [g for g, kind in self.gaps if kind == long]
+            self.dut._log.info(f"{name} began {min(gaps):.2f} to {max(gaps):.2f} bit times after the end of a packet ({len(gaps)})")
+
+    async def gap(self):
+        await Timer(2 * self.bit, "ps")
+
+    async def give(self, pid, address, toggle, data, endpoint=0):
+        """SETUP or OUT, and its data. The answer's PID, or None."""
+        await self.send(usb.token(pid, address, endpoint))
+        await self.gap()
+        await self.send(usb.packet(toggle, data))
+        answer = await self.receive()
+        return answer and answer[1]
+
+    async def take(self, address, endpoint=0, tries=400):
+        """IN until data comes: (its PID, the data). The port acknowledges it."""
+        for _ in range(tries):
+            await self.send(usb.token(usb.IN, address, endpoint))
+            answer = await self.receive()
+            assert answer, "no answer to IN"
+            if answer[1] in (usb.DATA0, usb.DATA1):
+                assert answer == usb.packet(answer[1], answer[2:-2]), "checksum"
+                await self.gap()
+                await self.send([0x80, usb.ACK])
+                return answer[1], answer[2:-2]
+            assert answer == [0x80, usb.NAK], f"answer {answer}"
+            await self.wait(20)
+        raise AssertionError("only NAK")
+
+    async def control(self, address, request, out=()):
+        """A whole control transfer; request is its 8 bytes. What was read, for a request that reads."""
+        assert await self.give(usb.SETUP, address, usb.DATA0, request) == usb.ACK
+        await self.wait(20)
+        length, data, toggle = request[6] | request[7] << 8, [], usb.DATA1
+        if request[0] & 0x80:
+            while True:
+                pid, part = await self.take(address)
+                assert pid == toggle
+                data, toggle = data + part, toggle ^ usb.DATA0 ^ usb.DATA1
+                await self.wait(20)
+                if len(part) < 8 or len(data) >= length:
+                    break
+            assert await self.give(usb.OUT, address, usb.DATA1, []) == usb.ACK
+            await self.wait(20)
+            return data
+        for n in range(0, len(out), 8):
+            assert await self.give(usb.OUT, address, toggle, out[n:n + 8]) == usb.ACK
+            toggle ^= usb.DATA0 ^ usb.DATA1
+            await self.wait(20)
+        assert await self.take(address) == (usb.DATA1, [])
+        await self.wait(20)
+
+
+DEVICE = [18, 1, 0x10, 0x01, 0, 0, 0, 8, 0x09, 0x12, 0x01, 0x00, 0x00, 0x01, 0, 0, 0, 1]
+REPORT = [0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0x05, 0x07, 0x19, 0xE0, 0x29, 0xE7, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01,
+          0x95, 0x08, 0x81, 0x02, 0x95, 0x01, 0x75, 0x08, 0x81, 0x01, 0x95, 0x06, 0x75, 0x08, 0x15, 0x00, 0x25, 0x65,
+          0x05, 0x07, 0x19, 0x00, 0x29, 0x65, 0x81, 0x00, 0xC0]
+CONFIGURATION = [9, 2, 34, 0, 1, 1, 0, 0xA0, 50,
+                 9, 4, 0, 0, 1, 3, 1, 1, 0,
+                 9, 0x21, 0x11, 0x01, 0, 1, 0x22, len(REPORT), 0,
+                 7, 5, 0x81, 3, 8, 0, 10]
+
+
+class Keyboard:
+    """The microcontroller's program: reads what the chip heard, and queues what it shall say."""
+
+    def __init__(self, host):
+        self.host, self.heard, self.keys, self.typed = host, [], [], usb.DATA0
+        self.address = self.configuration = 0
+        cocotb.start_soon(self.run())
+
+    async def say(self, pid, data=()):
+        await self.host.message(cm.push(2, usb.packet(pid, data)))
+
+    def answer(self, request):
+        """The packets of the data stage for these 8 bytes, or None for a request it does not know."""
+        kind, what, value, length = request[0], request[1], request[2] | request[3] << 8, request[6] | request[7] << 8
+        if (kind, what) == (0x80, 6) and value >> 8 in (1, 2):
+            data = DEVICE if value >> 8 == 1 else CONFIGURATION
+        elif (kind, what, value) == (0x81, 6, 0x2200):
+            data = REPORT
+        elif (kind, what) == (0xC0, 1):
+            data = [value & 0xFF] * 7 + [value >> 8]  # for the testbench: any bytes it likes
+        elif kind & 0x80:
+            return None
+        else:
+            if (kind, what) == (0x00, 5):
+                self.next_address = value
+            if (kind, what) == (0x00, 9):
+                self.configuration = value
+            return [(usb.DATA1, [])]
+        data = data[:length]
+        parts = [data[n:n + 8] for n in range(0, len(data), 8)] + ([[]] if len(data) % 8 == 0 and len(data) < length else [])
+        return [(usb.DATA0 if i % 2 else usb.DATA1, part) for i, part in enumerate(parts)]
+
+    async def run(self):
+        stream, queue, token, mine, self.next_address = [], [], None, False, None
+        while True:
+            byte = await usb_byte(self.host)
+            if byte is None:
+                continue
+            found, stream = usb.packets(stream + [byte])
+            for p in found:
+                self.heard.append(p)
+                pid = p[0]
+                if pid in (usb.SETUP, usb.IN, usb.OUT):
+                    token, mine = pid, p[1] & 0x7F == self.address
+                elif not mine:
+                    pass
+                elif pid == usb.DATA0 and token == usb.SETUP:  # a request: forget what was queued for the last one
+                    await self.host.message(cm.clear_tx(1, 2))
+                    await self.host.message(cm.clear_rx(2))
+                    queue = self.answer(p[1:9])
+                    if queue is None:
+                        queue = []
+                        await self.host.message(cm.push(2, usb.packet(usb.STALL)))
+                    else:
+                        await self.say(*queue[0])
+                elif pid == usb.ACK and token == usb.IN and queue:  # the computer took it: the next one
+                    queue.pop(0)
+                    if queue:
+                        await self.say(*queue[0])
+                    elif self.next_address is not None:
+                        self.address, self.next_address = self.next_address, None
+                        for m in cm.set_registers(usb.address(self.address)):
+                            await self.host.message(m)
+            if not queue and self.configuration and self.keys:  # a report for endpoint 1
+                queue = [(self.typed, [0, 0, self.keys.pop(0), 0, 0, 0, 0, 0])]
+                self.typed ^= usb.DATA0 ^ usb.DATA1
+                await self.say(*queue[0])
+
+
+async def usb_byte(host):
+    """The next byte the chip heard, or None. A read shows 0 for an empty FIFO, so ask first."""
+    flags = (await host.message([2 << 5]))[0]
+    assert not flags & 0x80, "the RX FIFO ran over"
+    return (await host.message([2 << 5, 0]))[1] if flags & 1 else None
+
+
+async def usb_heard(host, count):
+    got = []
+    while len(got) < count:
+        byte = await usb_byte(host)
+        got += [] if byte is None else [byte]
+    return got
+
+
+async def usb_start(dut, bit_ps=USB_BIT):
+    await reset(dut)
+    host = Host(dut, 50_000)
+    host.late = True
+    await host.configure(usb.c)
+    port = UsbPort(dut, bit_ps)
+    port.driving = True
+    port._wires(0, 0)  # a bus reset, far shorter than a real one
+    await Timer(50, "us")
+    await port._end()
+    return host, port
+
+
+@cocotb.test(timeout_time=40, timeout_unit="ms")
+async def test_usb_answers(dut):
+    """What the chip must do by itself: ACK, NAK, send a queued packet, and keep quiet otherwise."""
+    host, port = await usb_start(dut)
+    await port.wait(30)
+    assert await port.give(usb.SETUP, 0, usb.DATA0, [0x80, 6, 0, 1, 0, 0, 64, 0]) == usb.ACK
+    await port.send(usb.token(usb.IN, 0))
+    assert await port.receive() == [0x80, usb.NAK], "nothing is queued"
+    await port.send(usb.token(usb.IN, 9))
+    assert await port.receive() is None, "IN for another device"
+    await port.send(usb.token(usb.OUT, 9))
+    await port.gap()
+    await port.send(usb.packet(usb.DATA1, [1, 2, 3]))
+    assert await port.receive() is None, "OUT for another device"
+    heard = await host.read(0, 8)  # the FIFO is full by now
+    assert heard == [0x80, usb.SETUP, 0x00, 0x10, 0x80, usb.DATA0, 0x80, 6]
+    await host.message(cm.clear_rx(0))
+    # Bytes with many 1s in them, which need stuffed bits, both ways; FE..FF 7E ends in six 1s. Then any
+    # bytes. The port's clock is up to 1.5% off (0.25% is allowed) and each packet begins at any moment.
+    rng = random.Random(13)
+    fixed = [[0xFF] * 8, [0x00] * 8, [0xFE, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x7E], [0xFF], []]
+    for n in range(45):
+        data = fixed[n] if n < len(fixed) else list(rng.randbytes(rng.randrange(9)))
+        port.bit = USB_BIT * rng.choice((1000, 1000, 1005, 995, 1015, 985)) // 1000
+        await Timer(15_000_000 + rng.randrange(2 * USB_BIT), "ps")
+        want = usb.token(usb.OUT, 0) + usb.packet(usb.DATA1, data) + [0x80, usb.ACK]
+        heard = cocotb.start_soon(usb_heard(host, len(want)))
+        assert await port.give(usb.OUT, 0, usb.DATA1, data) == usb.ACK
+        assert await heard == want  # the chip's own ACK is heard too
+        await host.message(cm.push(2, usb.packet(usb.DATA0, data)))
+        await Timer(rng.randrange(2 * USB_BIT), "ps")
+        want = usb.token(usb.IN, 0) + usb.packet(usb.DATA0, data) + [0x80, usb.ACK]
+        heard = cocotb.start_soon(usb_heard(host, len(want)))
+        assert await port.take(0) == (usb.DATA0, data)
+        assert await heard == want
+    assert await host.message(cm.status()) == QUIET, "bytes left behind"
+    port.log_gaps()
+
+
+@cocotb.test(timeout_time=60, timeout_unit="ms")
+async def test_usb_keyboard(dut):
+    """A computer finds a keyboard, sets it up as Linux does, and reads two keys."""
+    host, port = await usb_start(dut)
+    keyboard = Keyboard(host)
+    await port.wait(30)
+    assert await port.control(0, [0x80, 6, 0, 1, 0, 0, 64, 0]) == DEVICE
+    await port.control(0, [0x00, 5, 7, 0, 0, 0, 0, 0])               # SET_ADDRESS 7
+    await port.wait(100)
+    assert await port.control(7, [0x80, 6, 0, 1, 0, 0, 18, 0]) == DEVICE
+    assert await port.control(7, [0x80, 6, 0, 2, 0, 0, 9, 0]) == CONFIGURATION[:9]
+    assert await port.control(7, [0x80, 6, 0, 2, 0, 0, 34, 0]) == CONFIGURATION
+    await port.control(7, [0x00, 9, 1, 0, 0, 0, 0, 0])               # SET_CONFIGURATION 1
+    await port.control(7, [0x21, 10, 0, 0, 0, 0, 0, 0])              # SET_IDLE
+    assert await port.control(7, [0x81, 6, 0, 0x22, 0, 0, len(REPORT), 0]) == REPORT
+    await port.send(usb.token(usb.IN, 7, 1))
+    assert await port.receive() == [0x80, usb.NAK], "no key is down"
+    await port.control(7, [0x21, 9, 0, 2, 0, 0, 1, 0], out=[2])      # SET_REPORT: the caps lock light
+    assert [0x4B, 2, *usb.packet(0, [2])[-2:]] in keyboard.heard
+    keyboard.keys += [4, 0]                                          # "a" down, then up
+    assert await port.take(7, 1) == (usb.DATA0, [0, 0, 4, 0, 0, 0, 0, 0])
+    assert await port.take(7, 1) == (usb.DATA1, [0] * 8)
+    port.log_gaps()
 
 
 # ---- slow codes: host/waves.py, out through the player and back in through the recorder ----
