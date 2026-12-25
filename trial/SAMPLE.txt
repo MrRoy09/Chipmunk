@@ -1,0 +1,22 @@
+round 6756976, randomness cd06c486968074e114341f767edef21c01623c8ccdff3825e043ac4b852e1d9c
+102 decoders; the sample, in order:
+ 1  ac97
+ 2  em4305
+ 3  arm_tpiu
+ 4  em4100
+ 5  ook
+ 6  usb_signalling
+ 7  am230x
+ 8  modbus
+ 9  mxc6225xu
+10  usb_packet
+11  ds1307
+12  jtag
+13  ps2
+14  spdif
+15  spi
+16  cc1101
+17  mdio
+18  swd
+19  gpib
+20  cec

@@ -61,6 +61,7 @@ UART, an SPI controller, an I2C controller, or several at once. No instructions 
 | `test/pair_config.py` | example: plays any slow wave on two wires |
 | `test/match_config.py` | example: a UART listener that keeps only the bytes it is asked for |
 | `host/waves.py` | the waves of 15 protocols, worked out by the host for the players and the recorder |
+| `trial/` | 20 of sigrok's protocol decoders drawn at random, each judged by sigrok on the chip's wires: rules, draw, settings, testbenches, results |
 | `host/frozen.py` | counts the protocols added after the chip design was frozen, from git |
 | `test/protocols.py` | every protocol by itself, for `place.py`; run it to count which sets fit |
 | `host/usage.py` | counts the units each protocol uses (the table below) |
@@ -168,7 +169,8 @@ table like any other registers, while the FSM's block stands still; reset does n
 The longest table so far, the USB device, has 59 states and takes 63 rows;
 the FSMs before the blocks held 16 states.
 
-Not done yet: I2C controller repeated start and clock stretching.
+Not done yet: I2C clock stretching. An I2C controller that starts again without a stop is in
+`trial/i2c_host.py`.
 
 ### USB and Ethernet
 
@@ -198,6 +200,31 @@ more. The host must read at 10 Mbit/s to keep up with a long frame.
 
 Neither has been tried on a real cable.
 
+### A random sample of sigrok's protocols
+
+How many protocols that someone else listed can the chip speak, with no change to it? The list
+is the 102 protocol decoders of `sigrok-cli` 0.7.2. The rules (`trial/RULES.md`) were written
+first; then a public random number (drand round 6756976) picked 20. For each, the chip's wires
+were recorded in simulation at real time and given to sigrok's own decoder, which had to show
+what was sent with no complaint.
+
+**20 of 20 passed** (`trial/RESULTS.md`), in 66 minutes of work. 7 were in the repository
+already, 2 were the USB device above, 5 needed only host code on settings that were there
+(a radio chip on SPI, Modbus, a trace port on a UART, two RFID waves), and 6 needed new settings:
+AC'97, two I2C devices that need a repeated start, a PS/2 keyboard, S/PDIF out and GPIB.
+If fewer than 90 of the 102 would pass, a sample of 20 with no failure has under a 5% chance.
+
+What that number does not say: it is simulation of the RTL; the testbenches fill the fabric
+directly with the bytes the host port would bring; a pass is one side of the protocol and a few
+messages, not conformance; the same AI model that wrote the other settings did the work; and
+the rules were not published before the draw. Some passes have plain limits: S/PDIF's edges are
+up to 0.16 cell from each other (a 60 MHz clock cannot make a cell of 9.77 clocks), and GPIB
+only sends.
+
+GPIB shows a use of the comparator that was not planned: an SHR shows the bit it would shift
+out and, through its comparator, any other of its bits. Five SHRs that never shift hold the
+8 data wires, EOI and ATN, and one FSM does the handshake.
+
 ### Not supported
 
 Protocols that other chips of this kind offer, or that people ask for, and why this one does not:
@@ -206,11 +233,11 @@ Protocols that other chips of this kind offer, or that people ask for, and why t
 | --- | --- |
 | USB host | not worked out: the device side takes more than a block |
 | 100 Mbit/s Ethernet, USB high speed, HDMI, RMII | faster than a 60 MHz chip can go |
-| QSPI, SD cards in 4-bit mode, LPC, parallel buses | an SHR handles one wire, and 4 or 8 of them would have to run in step |
+| QSPI, SD cards in 4-bit mode, LPC, clocked parallel buses | an SHR handles one wire, and 4 or 8 of them would have to run in step at every clock. A parallel bus that waits for a handshake can be sent on: GPIB, above |
 | CAN FD | its checksums have 17 and 21 bits, the CRC has 16; the rate also changes inside a frame |
 | CAN, as a full node | the parts work one at a time: a receiver that acknowledges, and a sender that waits for a free bus and gives way. Both need the one CRC unit, so not at once. No error frames; a frame that gave way is sent again by the host; only 11-bit identifiers are acknowledged |
 | ARINC 429 and MIL-STD-1553 in | sending works; receiving two wires at once has not been worked out |
-| S/PDIF | 48 kHz needs 9.77 clocks per cell, and a CNT only counts whole clocks |
+| S/PDIF in | sending works (above); receiving needs the sender's clock found from the edges, not tried |
 | I3C | the change from open drain to push-pull inside a frame has not been tried |
 | Radio, RFID and wireless charging | not tried; they need an analog front end |
 
