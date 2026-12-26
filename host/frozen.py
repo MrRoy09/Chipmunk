@@ -1,7 +1,7 @@
 """Which protocols came after the chip design was frozen, worked out from git.
 
     python3 host/frozen.py            a markdown table
-    python3 host/frozen.py --check    also fails if README.md has another count
+    python3 host/frozen.py --check    also fails if README.md has other counts
 
 The freeze is commit 88aff10: the last one that changed the units or the wiring with protocols
 in mind. Later changes to src/ that serve no protocol in particular do not move it: the
@@ -13,6 +13,11 @@ before); one that does must be marked as such, not counted.
 A protocol counts from the commit that first had its settings file
 or, for a wave worked out by the host, its function in host/waves.py. Another role of a
 protocol (I2C target, NEC in) is not counted again.
+
+LATER holds what came after those, on the final chip. It is not part of the freeze experiment, as some of it
+uses the comparator or the long tables. One per specification: a device or a format on a protocol already
+counted is left out (a radio chip on SPI, MIDI on a UART), and so are plain signals (PWM, Gray code,
+a parallel bus), close relatives (Microwire, PT2262) and Morse code.
 """
 
 import pathlib
@@ -31,6 +36,14 @@ WAVES = {  # protocol -> function
     "RC-5": "rc5", "SENT": "sent", "HDMI-CEC": "cec", "HDLC": "hdlc", "Sony SIRC": "sirc", "RC-6": "rc6",
     "EV1527 433 MHz": "ev1527", "S.BUS": "sbus", "J1850 VPW": "vpw", "IRIG-B": "irig", "Qi messages": "qi",
     "EM4100": "em4100", "TM1637": "tm1637", "ARINC 429 (out)": "arinc429", "MIL-STD-1553 (out)": "mil1553"}
+
+LATER = {  # protocol -> file
+    "USB device, low speed": "test/usb_config.py", "AC'97": "trial/ac97.py", "EM4305 (out)": "trial/em4305.py",
+    "S/PDIF (out)": "trial/spdif.py", "GPIB (out)": "trial/gpib.py", "Commodore IEC": "trial/iec.py",
+    "MCS-48 bus": "trial/mcs48.py", "LPC": "trial/lpc.py", "SWIM": "trial/swim.py", "AUD trace (out)": "trial/aud.py",
+    "SDA 2506": "trial/sda2506.py", "DSI lighting (out)": "trial/dsi.py", "FlexRay frames (out)": "trial/flexray.py",
+    "DCF77 (out)": "trial/dcf77.py", "ISO 14443 A reader (out)": "trial/miller.py",
+    "USB Power Delivery (out)": "trial/usb_power_delivery.py", "T5577 (out)": "trial/t55xx.py", "Maple bus (out)": "trial/maple_bus.py"}
 
 
 def git(*args):
@@ -60,9 +73,18 @@ def summary():
             f"and {len(after)} after it ({len(after) - waves} with settings of their own, {waves} worked out by the host)")
 
 
+def total():
+    for f in LATER.values():
+        assert (ROOT / f).exists(), f
+    return (f"{len(OWN) + len(WAVES) + len(LATER)} protocols, one per specification: the {len(OWN) + len(WAVES)} of the freeze "
+            f"experiment and {len(LATER)} later ones")
+
+
 if __name__ == "__main__":
     print(f"**{summary()}.**\n\n| Protocol | How | First commit |\n| --- | --- | --- |")
     for name, kind, commit, after in rows()[1]:
         print(f"| {name} | {kind} | {f'`{commit}`' if commit else 'not committed yet'}{', after the freeze' if after else ''} |")
-    if "--check" in sys.argv and summary() not in " ".join((ROOT / "README.md").read_text().split()):
+    print("\n".join(f"| {name} | `{f}` | later |" for name, f in LATER.items()) + f"\n\n**{total()}.**")
+    readme = " ".join((ROOT / "README.md").read_text().split())
+    if "--check" in sys.argv and not (summary() in readme and total() in readme):
         raise SystemExit("README.md has another count")

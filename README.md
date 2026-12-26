@@ -10,6 +10,10 @@ shift registers, logic tables, state tables, pins, FIFOs) and a crossbar between
 them. The host loads settings and connections over SPI, and the units become a
 UART, an SPI controller, an I2C controller, or several at once. No instructions run.
 
+60 protocols, one per specification: the 42 of the freeze experiment and 18 later ones, all in simulation
+(`python3 host/frozen.py` lists them). Separately, sigrok's own decoders read the chip's wires for 100 of the 102
+protocols and devices that sigrok knows (`trial/`).
+
 | path | what |
 | --- | --- |
 | `src/cnt.sv` `shr.sv` `pin.sv` `glue.sv` `fifo.sv` `fsm_ram.sv` `crc.sv` | the units |
@@ -61,11 +65,11 @@ UART, an SPI controller, an I2C controller, or several at once. No instructions 
 | `test/pair_config.py` | example: plays any slow wave on two wires |
 | `test/match_config.py` | example: a UART listener that keeps only the bytes it is asked for |
 | `host/waves.py` | the waves of 15 protocols, worked out by the host for the players and the recorder |
-| `trial/` | 20 of sigrok's protocol decoders drawn at random, each judged by sigrok on the chip's wires: rules, draw, settings, testbenches, results |
-| `host/frozen.py` | counts the protocols added after the chip design was frozen, from git |
+| `trial/` | all 102 of sigrok's protocol decoders, the first 20 drawn at random, each judged by sigrok on the chip's wires: rules, draw, settings, testbenches, results |
+| `host/frozen.py` | counts the protocols, and from git those added after the chip design was frozen |
 | `test/protocols.py` | every protocol by itself, for `place.py`; run it to count which sets fit |
 | `host/usage.py` | counts the units each protocol uses (the table below) |
-| `test/*_tb.sv` | unit tests (iverilog); `test/test.py` tests the chip through its pins (cocotb) |
+| `test/*_tb.sv`, `test/codes.py` | unit tests (iverilog); `test/test.py` tests the chip through its pins (cocotb) |
 | `formal/` | proofs of each kind of unit on the chip, for any length of time (what is promised is at the top of each file), and of the wiring between them as `host/chipmunk.py` sets it (`wiring.py`), and of the host port, from the SPI wires to the register writes and back (`host_port_formal.sv`), and that protocols sharing the chip cannot disturb each other (`isolation.py`); `broken.py` checks that they notice bugs |
 | `src/uart_tx.sv` | a fixed UART transmitter with a bounded proof; the reference for `uart_units_tb`, not on the chip |
 
@@ -141,7 +145,8 @@ the I2C target and the CAN sender that gives way fill all 12 GLUEs of a block. T
 not among the 38: it takes a whole block and part of a second, and the placer handles one block
 (`python3 test/protocols.py`).
 
-All of these run in simulation; none has been tried on a real device yet.
+All of these run in simulation; none has been tried on a real device yet. For SIRC, EV1527, S.BUS, J1850, IRIG-B, TM1637,
+ARINC 429 and MIL-STD-1553 that is `test/codes.py`: receivers written from the standards, apart from `host/waves.py`, measure every pulse on the wire.
 
 ### Protocols cannot disturb each other
 
@@ -158,7 +163,9 @@ an earlier protocol takes bytes from a lane in use (the library sets every regis
 
 42 protocols: 10 before the chip design was frozen at `88aff10` and 32 after it (17 with settings of their own, 15 worked out by the host).
 `python3 host/frozen.py` works this out from git and lists every protocol with the commit that
-added it. The freeze is `88aff10`. Four things changed on the chip after it, for no protocol in
+added it, then the 18 that came later: the USB device, AC'97, EM4305, S/PDIF, GPIB, Commodore's IEC, the MCS-48 bus, LPC, SWIM,
+AUD, SDA 2506, DSI, FlexRay frames, DCF77, an ISO 14443 A reader, USB Power Delivery, T5577 and the Maple bus. All but
+the USB device live in `trial/`; eleven only send, and of FlexRay, USB Power Delivery and the Maple bus that is a small part. The freeze is `88aff10`. Four things changed on the chip after it, for no protocol in
 particular: a comparator on each SHR, the FSM tables moved into memory blocks (both below),
 the units now sit in three equal blocks instead of two halves and a smaller third one, and an SHR
 shows its byte in the clock of its last shift. None of the 42 needs any of these. The blocks gave
@@ -226,6 +233,10 @@ already, 2 were the USB device above, 5 needed only host code on settings that w
 AC'97, two I2C devices that need a repeated start, a PS/2 keyboard, S/PDIF out and GPIB.
 If fewer than 90 of the 102 would pass, a sample of 20 with no failure has under a 5% chance.
 
+Then all the others were done too, under the same rules: **100 of 102 pass**. The two that fail are `mlx90614`, whose decoder
+expects a write where the data sheet has a read, and `z80`, whose bus has more wires than the chip has pins. These are decoders and not
+protocols: 20 of those 82 are devices on SPI and 12 on I2C. Two very slow ones were run faster than real.
+
 What that number does not say: it is simulation of the RTL; the testbenches fill the fabric
 directly with the bytes the host port would bring; a pass is one side of the protocol and a few
 messages, not conformance; the same AI model that wrote the other settings did the work; and
@@ -245,12 +256,14 @@ Protocols that other chips of this kind offer, or that people ask for, and why t
 | --- | --- |
 | USB host | not worked out: the device side takes more than a block |
 | 100 Mbit/s Ethernet, USB high speed, HDMI, RMII | faster than a 60 MHz chip can go |
-| QSPI, SD cards in 4-bit mode, LPC, clocked parallel buses | an SHR handles one wire, and 4 or 8 of them would have to run in step at every clock. A parallel bus that waits for a handshake can be sent on: GPIB, above |
+| QSPI, SD cards in 4-bit mode | not tried. An SHR handles one wire and there are 6, so little is left for anything else |
+| LPC at 33 MHz | it runs at 15 MHz (`trial/lpc.py`) |
+| Listening to a parallel bus of 8 wires | 8 wires do not go into 6 SHRs; sending works (`trial/parallel.py`, GPIB above) |
 | CAN FD | its checksums have 17 and 21 bits, the CRC has 16; the rate also changes inside a frame |
 | CAN, as a full node | the parts work one at a time: a receiver that acknowledges, and a sender that waits for a free bus and gives way. Both need the one CRC unit, so not at once. No error frames; a frame that gave way is sent again by the host; only 11-bit identifiers are acknowledged |
 | ARINC 429 and MIL-STD-1553 in | sending works; receiving two wires at once has not been worked out |
 | S/PDIF in | sending works (above); receiving needs the sender's clock found from the edges, not tried |
 | I3C | the change from open drain to push-pull inside a frame has not been tried |
-| Radio, RFID and wireless charging | not tried; they need an analog front end |
+| Radio, RFID and wireless charging, by itself | the chip makes or reads the digital wave; the analog front end has to be outside, and none has been tried |
 
 Push to GitHub for the full flow: GDS, precheck, gate level test, viewer.
