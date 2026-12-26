@@ -44,7 +44,7 @@ module wave_tb;
   integer q, n, j, k, have;
   real late;
   initial begin
-    @(posedge rst_n) #100000 if (!rx_empty[2]) $fatal(1, "recorded a quiet wire");
+    wait (dut.run != 0); #100000 if (!rx_empty[2]) $fatal(1, "recorded a quiet wire");
     for (q = 0; q < 50; q = q + 1) begin
       n = 1 + $urandom_range(100);
       cells = '1;

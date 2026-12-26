@@ -18,7 +18,7 @@ module iec_tb;
   task pull; begin ext[0] = 0; ext_oe[0] = 1; end endtask
   task free; ext_oe[0] = 0; endtask
   initial begin
-    @(posedge rst_n); #200000;
+    wait (dut.run != 0); #200000;
     forever begin
       if (!taking) begin free; wait (taking); #100000 pull; end  // here I am; between bytes DATA stays low
       wait (clock && taking || !taking);

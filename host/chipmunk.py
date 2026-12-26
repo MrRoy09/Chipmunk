@@ -355,12 +355,17 @@ class Config:
     def writes(self):
         """Stop, all settings, start the blocks in use, switch the pins on. While the blocks stand
         still the order does not matter. The pins come after the start, because a GLUE that rests
-        at 1 begins at 0: a pin that was on by then would show it for a clock or two."""
+        at 1 begins at 0: a pin that was on by then would show it for a clock or two.
+        Every register that this configuration does not use is set to 0, so nothing is left of the one before:
+        a link, say, would go on taking bytes. Bytes that wait in a FIFO stay: clear_tx and clear_rx drop them."""
         run = sum(1 << b for b in set(self.blocks.values()))
         pins = {address(k, n) + 2 * (k == "pin") for k in ("pin", "out") for n in range(sum(UNITS[k]))}
-        regs = sorted(self.regs.items())
-        return ([(RUN, 0)] + [w for w in regs if w[0] not in pins] + [(RUN, run)]
-                + [w for w in regs if w[0] in pins])
+        used = PAGE["cross"] + max(UNITS["cross"])
+        regs = dict.fromkeys([0x100 * b + a for b in range(len(UNITS["cnt"])) for a in range(used)]
+                             + list(range(CRC, CRC + 7)), 0)
+        regs |= {a: v for a, v in self.regs.items() if a not in pins}
+        return ([(RUN, 0)] + sorted(regs.items()) + [(RUN, run)]
+                + sorted((a, v) for a, v in self.regs.items() if a in pins))
 
 
 # ---- host port messages (src/host_port.sv): one list of bytes per CS-low period ----

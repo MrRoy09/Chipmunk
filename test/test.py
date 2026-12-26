@@ -572,6 +572,25 @@ async def test_uart_spi_bridge(dut):
     assert await host.message(cm.status()) == QUIET
 
 
+@cocotb.test(timeout_time=8, timeout_unit="ms")
+async def test_nothing_is_left_of_the_protocol_before(dut):
+    """Another configuration without a reset. The bridge's lane 3 takes bytes from RX FIFO 0, and its pins drive."""
+    await reset(dut)
+    host = Host(dut)
+    await host.configure(BRIDGE)
+    await host.configure(PROTOCOLS["spi"])
+    heard = []
+    device = cocotb.start_soon(spi_sensor(dut, [0x12, 0x34, 0x56], heard))
+    await host.message(cm.push(0, [0x9A, 0xBC, 0xDE]))
+    await host.message(cm.go(0))
+    await device
+    await Timer(2, "us")
+    assert heard == [0x9A, 0xBC, 0xDE]
+    assert await host.read(0, 3) == [0x12, 0x34, 0x56]
+    await host.configure(PROTOCOLS["uart_receive"])  # in the same block, and drives nothing
+    assert int(dut.uio_oe.value) == 0
+
+
 @cocotb.test(timeout_time=3, timeout_unit="ms")
 async def test_can_frames(dut):
     """Decode frames on p0 the way a CAN receiver would: destuff, then check the CRC."""
