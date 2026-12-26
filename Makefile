@@ -2,7 +2,7 @@
 #   make sim     cocotb against src/
 #   make unit    self-checking unit tests (iverilog)
 #   make test    lint + unit + sim
-#   make formal  bounded proof of the tx frame contract (docker)
+#   make formal  proofs of every unit, a check that they notice bugs, and uart_tx (docker)
 #   make area    logic loop check, mapped cells + area on CMOS5L (docker)
 
 UNITS := src/cnt.sv src/shr.sv src/pin.sv src/glue.sv src/fifo.sv src/fsm_ram.sv src/crc.sv
@@ -42,10 +42,10 @@ test: lint unit sim
 
 formal:
 	docker run --rm -v "$(CURDIR):/work" -w /work/formal hdlc/formal:all \
-		bash -lc "rm -rf uart_tx && sby -f uart_tx.sby"
+		bash -lc "sby -f units.sby && python3 broken.py && sby -f uart_tx.sby"
 
 area:
 	./synth/area.sh tt_um_mrroy09_chipmunk $(SRCS)
 
 clean:
-	rm -rf test/sim_build test/results.xml test/tb.fst formal/uart_tx synth/area.txt
+	rm -rf test/sim_build test/results.xml test/tb.fst formal/uart_tx formal/units formal/units_* synth/area.txt

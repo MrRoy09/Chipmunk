@@ -12,7 +12,9 @@ test/gate_level_netlist.v
 test/.venv
 synth/pdk
 synth/area.txt
-formal/uart_tx
+formal/uart_tx/
+formal/units/
+formal/units_*/
 .claude/settings.local.json
 
 # Working documents, kept local for now. docs/info.md and docs/connections.md were

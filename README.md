@@ -66,14 +66,15 @@ UART, an SPI controller, an I2C controller, or several at once. No instructions 
 | `test/protocols.py` | every protocol by itself, for `place.py`; run it to count which sets fit |
 | `host/usage.py` | counts the units each protocol uses (the table below) |
 | `test/*_tb.sv` | unit tests (iverilog); `test/test.py` tests the chip through its pins (cocotb) |
-| `src/uart_tx.sv`, `formal/` | a fixed UART transmitter with a proof; the reference for `uart_units_tb`, not on the chip |
+| `formal/` | proofs of each kind of unit on the chip, for any length of time (what is promised is at the top of each file), and `broken.py`, which checks that they notice bugs; the wiring between units is not proven |
+| `src/uart_tx.sv` | a fixed UART transmitter with a bounded proof; the reference for `uart_units_tb`, not on the chip |
 
 ```bash
 make lint          # verilator -Wall
 make -j12 unit     # unit tests, side by side
 make sim           # chip-level tests (creates test/.venv with uv on first run)
 make test          # all of the above
-make formal        # bounded proof of uart_tx (docker: hdlc/formal:all)
+make formal        # proofs of the seven units and uart_tx (docker: hdlc/formal:all)
 make area          # logic loop check, cells and area (docker: hdlc/yosys)
 ```
 
