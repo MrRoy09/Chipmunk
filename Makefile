@@ -2,8 +2,8 @@
 #   make sim     cocotb against src/
 #   make unit    self-checking unit tests (iverilog)
 #   make test    lint + unit + sim
-#   make formal  proofs of every unit, of the wiring between them, and of uart_tx (docker)
-#   make formal-broken  do the proofs notice bugs? 85 broken versions, 10 minutes (docker)
+#   make formal  proofs of every unit, the wiring between them, the host port, and uart_tx (docker)
+#   make formal-broken  do the proofs notice bugs? 100 broken versions, 10 minutes (docker)
 #   make area    logic loop check, mapped cells + area on CMOS5L (docker)
 
 UNITS := src/cnt.sv src/shr.sv src/pin.sv src/glue.sv src/fifo.sv src/fsm_ram.sv src/crc.sv

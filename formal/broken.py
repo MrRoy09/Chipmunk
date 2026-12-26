@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Do the proofs notice a bug? Breaks each unit, and the wiring, in several ways; each must fail.
 
-Units: the ties to the unit's own registers are taken out first, so what fails is a promise, within the
-few clocks searched from reset. The unit as it is must pass the same search.
+Units and host port: the ties to the unit's own registers are taken out first, so what fails is a promise, within the
+few clocks searched from reset (the host port: from any state in a message). The unit as it is must pass.
 Wiring: the proofs of wiring.sby as they are, one of which must find an assertion that does not hold.
 Works on a copy. `make formal-broken` runs it in the hdlc/formal container; it needs sby, yices and
 boolector: python3 formal/broken.py [unit or wiring ...]
@@ -93,6 +93,23 @@ BROKEN = {
         ("reads the row it is in", "run ? next : load_addr", "run ? addr : load_addr"),
         ("wait and check swapped", "assign {wait_sel, check_sel,", "assign {check_sel, wait_sel,"),
     ]),
+    "host_port": (24, [
+        ("MOSI a sample late", "in = {sr, mosi_s[1]}", "in = {sr, mosi_s[0]}"),
+        ("the address stands still", "if (cfg_we) cfg_addr <= cfg_addr + 1'b1;", ""),
+        ("a byte that was cut short counts on", "      nbit    <= '0;", "      if (!rst_n) nbit <= '0;"),
+        ("a message goes on after CS", "      stage   <= COMMAND;", "      if (!rst_n) stage <= COMMAND;"),
+        ("takes a byte that was not sent", "if (showing) rx_pop", "rx_pop"),
+        ("an empty FIFO does not read 0", "waiting[arg] ? bytes[8*arg+:8] : 8'h00", "bytes[8*arg+:8]"),
+        ("bytes of 7 bits", "nbit == 3'd7", "nbit == 3'd6"),
+        ("status bytes in another order", "0:       out <= {2'b0, tx_empty}", "0:       out <= {2'b0, tx_full}"),
+        ("overflow not in the first reply", "{|rx_overflow, 1'b0,", "{1'b0, 1'b0,"),
+        ("go lasts", "    go       <= '0;\n", ""),
+        ("push to a lane that does not exist", "tx_push <= 6'(8'd1 << arg)", "tx_push <= 6'd1 << arg[1:0]"),
+        ("the clears swapped", "CLEAR_TX = 4, CLEAR_RX = 5", "CLEAR_TX = 5, CLEAR_RX = 4"),
+        ("CS a sample early", "!rst_n || cs_s[1]", "!rst_n || cs_s[0]"),
+        ("the reply a clock late", "wire fall = !sck_s[1] && sck_s[2];", "reg fall; always_ff @(posedge clk) fall <= !sck_s[1] && sck_s[2];"),
+        ("a byte read is not taken away", "READ:     if (showing) rx_pop <= 6'(8'd1 << arg);", ""),
+    ]),
 }
 
 # (what is wrong, file, text, what it becomes)
@@ -144,18 +161,31 @@ def prove_wiring(file, text):
     return "PASS", []
 
 
+TIES = re.compile(r"\n *// Ties for the induction.*?\n    end\n", re.S)
+
+
 def search(unit, depth, source):
     """Result of a bounded search on the promises, and the lines of the asserts that fail."""
     with tempfile.TemporaryDirectory() as tmp:
         copy(tmp)
         here = Path(tmp, "formal")
         Path(tmp, f"src/{unit}.sv").write_text(source)
-        harness = here / f"{unit}_formal.sv"
-        text = harness.read_text()
-        harness.write_text(re.sub(r"\n *// Ties for the induction.*?\n    end\n", "\n    end\n", text, flags=re.S))
-        assert unit == "glue" or harness.read_text() != text
-        sby = here / "units.sby"
-        sby.write_text(sby.read_text().replace("prove: mode prove\nprove: depth 3", f"prove: mode bmc\nprove: depth {depth}"))
+        harness, sby = here / f"{unit}_formal.sv", here / "units.sby"
+        text, setup = harness.read_text(), sby.read_text()
+        assert TIES.search(text) or unit == "glue"
+        setup, changed = re.subn(r"prove: mode prove\nprove: depth \d+", f"prove: mode bmc\nprove: depth {depth}", setup)
+        assert changed == 1
+        if unit == "host_port":
+            # A message is too long to search from reset. Start anywhere in one: in any state in which the
+            # ties hold. The first 6 clocks are taken to be right, as in the proof.
+            text = TIES.sub(lambda m: m[0].replace("assert (", "assume (!begins || "), text)
+            text = text.replace("reg ready = 0;", "reg ready = 1;\n  reg begins = 1;\n  always @(posedge clk) begins <= 0;")
+            setup = setup.replace("prove: depth", "prove: skip 6\nprove: depth")
+            setup = setup.replace("smtbmc yices", "smtbmc boolector -- --assume-skipped 0")
+        else:
+            text = TIES.sub("\n    end\n", text)
+        harness.write_text(text)
+        sby.write_text(setup)
         log = subprocess.run(["sby", "-f", "units.sby", unit], cwd=here, capture_output=True, text=True).stdout
     return re.search(r"DONE \((\w+)", log).group(1), sorted(set(re.findall(r"Assert failed in \w+: \S+?:(\d+)", log)))
 
@@ -170,7 +200,8 @@ for unit in sys.argv[1:] or [*BROKEN, "wiring"]:
         continue
     depth, bugs = BROKEN[unit]
     source = (ROOT / f"src/{unit}.sv").read_text()
-    jobs.append((f"{unit}: (as it is)", "PASS", search, unit, depth, source))
+    # Only the host port goes deeper than 12, which is slow with nothing to find. Its proof covers the rest.
+    jobs.append((f"{unit}: (as it is)", "PASS", search, unit, min(depth, 12), source))
     for name, old, new in bugs:
         assert source.count(old) == 1, (unit, name, source.count(old))
         jobs.append((f"{unit}: {name}", "FAIL", search, unit, depth, source.replace(old, new)))

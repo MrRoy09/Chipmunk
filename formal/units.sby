@@ -1,18 +1,19 @@
-# Proofs of the units on the chip, each from the file that is built. `make formal` runs all.
+# Proofs of the units on the chip and of the host port, each from the file that is built. `make formal` runs all.
 #   <unit>        its promises (top of <unit>_formal.sv) hold for any length of time
 #   <unit>_cover  the cases the proof is about can happen
 [tasks]
 --pycode-begin--
-for unit in "cnt fifo shr pin glue crc fsm_ram".split():
+for unit in "cnt fifo shr pin glue crc fsm_ram host_port".split():
     output(f"{unit} {unit} prove")
     output(f"{unit}_cover {unit} cover")
 --pycode-end--
 
 [options]
 prove: mode prove
-prove: depth 3
+prove: depth 6
 cover: mode cover
 cover: depth 25
+host_port_cover: depth 90
 
 [engines]
 smtbmc yices
@@ -20,7 +21,7 @@ smtbmc yices
 [script]
 fsm_ram: read -formal -DFUNCTIONAL -DSYNTHESIS RM_IHPSG13_1P_core_behavioral.v RM_IHPSG13_1P_64x16_c2.v
 --pycode-begin--
-for unit in "cnt fifo shr pin glue crc fsm_ram".split():
+for unit in "cnt fifo shr pin glue crc fsm_ram host_port".split():
     output(f"{unit}: read -formal {unit}.sv {unit}_formal.sv")
     output(f"{unit}: hierarchy -top {unit}_formal")
 --pycode-end--
@@ -32,7 +33,7 @@ prep
 
 [files]
 --pycode-begin--
-for unit in "cnt fifo shr pin glue crc fsm_ram".split():
+for unit in "cnt fifo shr pin glue crc fsm_ram host_port".split():
     output(f"{unit}: ../src/{unit}.sv")
     output(f"{unit}: {unit}_formal.sv")
 --pycode-end--
