@@ -82,8 +82,9 @@ make formal-broken   # do the proofs notice bugs? 115 broken versions
   set to, hears or is sent, those units do the same on every clock (`formal/isolation.py`). So a protocol does next to others what
   it does alone. `place()` checks that what it places has no ties. Not covered: whether one SPI port is fast enough for
   all of them, and anything electrical.
-- **Layout.** The final design was laid out with Tiny Tapeout's flow: 668,133 um² of cells and 76,202 um² of SRAM, 62% full, 4.97 ns to
-  spare at 60 MHz in the slow corner, no routing, antenna, LVS or DRC errors. One test of the whole chip through its pins also passes on that netlist.
+- **Layout.** The final design was laid out with Tiny Tapeout's flow: 668,133 um² of cells and 76,202 um² of SRAM, 62% full, 4.94 ns to
+  spare at 60 MHz in the slow corner, no routing, antenna, LVS or DRC errors, and Tiny Tapeout's precheck passes. All 25 tests of
+  the whole chip pass on that netlist too. They check its logic; gate delays are covered by the timing analysis.
 
 ## What it does not do
 

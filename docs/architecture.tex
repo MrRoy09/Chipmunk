@@ -1,0 +1,678 @@
+% pdflatex architecture.tex
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[default]{sourcesanspro}
+\usepackage[margin=20mm,top=18mm,bottom=18mm]{geometry}
+\usepackage{microtype,booktabs,tabularx,array,tikz,titlesec,caption,xcolor,enumitem}
+\usepackage[hidelinks]{hyperref}
+\usetikzlibrary{arrows.meta,positioning,calc,shapes.geometric}
+\setlength{\parindent}{0pt}\setlength{\parskip}{6pt}
+\titleformat{\section}{\Large\bfseries}{\thesection}{0.6em}{}
+\titlespacing*{\section}{0pt}{14pt}{4pt}
+\titleformat{\subsection}{\large\bfseries}{\thesubsection}{0.6em}{}
+\titlespacing*{\subsection}{0pt}{10pt}{2pt}
+\captionsetup{font=small,labelfont=bf,justification=raggedright,singlelinecheck=false}
+\setlist{itemsep=2pt,parsep=0pt,topsep=3pt,leftmargin=5mm}
+\definecolor{pad}{HTML}{5B6470}
+\definecolor{time}{HTML}{B45309}
+\definecolor{data}{HTML}{1D5FBF}
+\definecolor{logic}{HTML}{0F766E}
+\definecolor{seq}{HTML}{7C3AED}
+\definecolor{ink}{HTML}{1F2937}
+\newcommand{\f}[1]{\texttt{#1}}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+\tikzset{
+  every picture/.style={font=\small,color=ink,>={Stealth[length=2mm]}},
+  unit/.style={draw=#1,fill=#1!10,rounded corners=2pt,line width=.7pt,align=center,inner sep=3pt},
+  block/.style={draw=ink!60,fill=ink!3,rounded corners=4pt,line width=.8pt},
+  wire/.style={->,line width=.8pt,draw=ink!75},
+  bus/.style={->,line width=1.6pt,draw=#1},
+  lab/.style={font=\footnotesize,color=ink!85,align=center,inner sep=2pt},
+}
+\begin{document}
+{\huge\bfseries Chipmunk architecture}\\[2pt]
+{\color{ink!70}The final chip: the hardware of commit \f{7984f75}, with protocols and results as of commit
+\f{aab954d}.\\25 December 2026}
+
+{\small Everything here was read from \f{src/}, \f{host/} and the design log on that date. Every result is from
+simulation or from the layout tools; nothing has run on a real device. Section~\ref{sec:limits} lists what the chip
+cannot do.}
+
+\section{The idea}
+Chipmunk speaks serial protocols \textbf{without running a program}. It has no processor and no
+instructions. It holds small general units (counters, shift registers, logic cells, state tables) and a
+switchable set of wires between them. A host chip writes the settings after power-up, and from then
+on the wired-up units \emph{are} the protocol. Other settings make another protocol, and several
+fit side by side.
+
+\begin{figure}[h!]
+\centering
+\begin{tikzpicture}
+  \node[unit=pad,minimum width=26mm,minimum height=16mm] (host) at (0,0) {\textbf{Host}\\outside the chip,\\such as an RP2040};
+  \node[unit=data,minimum width=112mm,minimum height=16mm] (port) at (88mm,0) {\textbf{Host port} (SPI target)\\turns messages into setting writes, bytes and ``go'' pulses};
+  \draw[bus=data,<->] (host) -- node[above,lab]{SPI} node[below,lab]{4 wires} (port);
+  \node[unit=logic,minimum width=112mm,minimum height=8mm] (cfg) at (88mm,-17mm) {\textbf{Settings}: what every unit does and listens to, and a run bit for each block};
+  \draw[bus=data] (port) -- (cfg);
+  % fabric
+  \node[draw=ink!35,dashed,rounded corners=5pt,minimum width=150mm,minimum height=64mm] (fab) at (74mm,-57.5mm) {};
+  \draw[bus=logic] (cfg.south -| 40mm,0) -- node[right,lab]{to every unit} (fab.north -| 40mm,0);
+  \node[lab,anchor=south west] at ($(fab.south west)+(1mm,1mm)$) {the fabric};
+  \foreach \b/\x/\n in {b0/50/Block 0,b1/88/Block 1,b2/126/Block 2} {
+    \node[block,minimum width=33mm,minimum height=52mm] (\b) at (\x mm,-60mm) {};
+    \node[anchor=north,font=\bfseries] at ($(\b.north)+(0,-1mm)$) {\n};
+  }
+  \foreach \b/\ft in {b0/2 FSM,b1/2 FSM,b2/1 FSM} {
+    \node[unit=time,minimum width=28mm,minimum height=8mm] at ($(\b.north)+(0,-12mm)$) {6 CNT};
+    \node[unit=data,minimum width=28mm,minimum height=8mm] at ($(\b.north)+(0,-22mm)$) {2 SHR + FIFOs};
+    \node[unit=logic,minimum width=28mm,minimum height=8mm] at ($(\b.north)+(0,-32mm)$) {12 GLUE};
+    \node[unit=seq,minimum width=28mm,minimum height=11mm] at ($(\b.north)+(0,-43.5mm)$) {\ft\\[-1pt]{\footnotesize 64 rows each}};
+  }
+  \node[unit=data,minimum width=17mm,minimum height=12mm] (crc) at (14mm,-60mm) {\textbf{CRC}\\one};
+  \draw[wire,<->] (crc) -- (b0);
+  \draw[bus=logic,<->] ($(b0.east)+(0,-10mm)$) -- ($(b1.west)+(0,-10mm)$);
+  \draw[bus=logic,<->] ($(b1.east)+(0,-10mm)$) -- ($(b2.west)+(0,-10mm)$);
+  \draw[bus=logic,<->] ($(b0.north)+(8mm,0)$) -- ++(0,3.5mm) -| ($(b2.north)+(-8mm,0)$);
+  \draw[bus=data,<->] (port.east) -- ++(5mm,0) |- node[pos=.3,rotate=-90,above,lab]{bytes to and from the FIFOs} ($(fab.east)+(0,10mm)$);
+  % pads
+  \foreach \b/\t in {b0/{PIN 0--2\\OUT 0--2, IN 0--1},b1/{PIN 3--5\\OUT 3--4, IN 2--3},b2/{PIN 6--7\\OUT 5--6, IN 4}} {
+    \node[unit=pad,minimum width=33mm,minimum height=11mm] (p\b) at ($(\b.south)+(0,-14mm)$) {\t};
+    \draw[bus=pad,<->] (\b.south) -- (p\b.north);
+  }
+\end{tikzpicture}
+\caption{The whole chip. Green arrows between the blocks are the CROSS wires: each block sends three to both
+others. The bottom row is the 20 protocol pins: 8 both ways (PIN), 7 out only (OUT), 5 in only (IN). Everything
+runs on one 60 MHz clock.}
+\end{figure}
+
+\section{The chip in numbers}
+All three blocks are one module, \f{src/block.sv}, with four parameters (how many FSM, PIN, OUT and IN).
+A unit that a block lacks reads as 0 and keeps its number, so signal numbers and register addresses are the
+same in every block.
+
+\begin{tabularx}{\textwidth}{@{}l l l L@{}}
+\toprule
+\textbf{Unit} & \textbf{Per block} & \textbf{Chip} & \textbf{What it does} \\ \midrule
+\textcolor{time}{\textbf{CNT}} & 6 & 18 & 16-bit counter that \emph{ticks} at the end of its period. Makes bit times, counts bits and bytes. \\
+\textcolor{data}{\textbf{SHR}} & 2 & 6 & 8-bit shift register between a wire and bytes, with a send (TX) FIFO and a receive (RX) FIFO of 8 bytes each, and a comparator on its 8 bits. \\
+\textcolor{logic}{\textbf{GLUE}} & 12 & 36 & Any logic function of 4 signals, with a flip-flop at its output. \\
+\textcolor{seq}{\textbf{FSM}} & 2, 2, 1 & 5 & Steps through a table of 64 rows held in a memory block: wait for a signal, check another, go on. 8 inputs, 4 outputs. \\
+\textcolor{logic}{\textbf{CROSS}} & 3 out & 9 & A wire that carries one GLUE output to the GLUEs of both other blocks, one clock later. \\
+\textcolor{pad}{\textbf{PIN}} & 3, 3, 2 & 8 & Drives a pin or lets it go, listens to it, finds rising and falling edges. Can be open drain. \\
+\textcolor{pad}{\textbf{OUT}} & 3, 2, 2 & 7 & A pin that only drives. \\
+\textcolor{pad}{\textbf{IN}} & 2, 2, 1 & 5 & A pin that only listens. \\
+\textcolor{data}{\textbf{CRC}} & & 1 & Checksum of 1 to 16 bits, worked out as the bits go by. Listens to block 0, heard by all. \\
+\bottomrule
+\end{tabularx}
+
+The host library numbers units through the chip: block 1 begins with CNT 6, GLUE 12, SHR 2, FSM 2, PIN 3, OUT 3
+and IN 2, and block 2 with CNT 12, GLUE 24, SHR 4, FSM 4, PIN 6, OUT 5 and IN 4. A \textbf{lane} is an SHR with its
+two FIFOs and its ``go'' pulse, as the host sees it: lanes 0 to 5.
+
+\textbf{Size.} About 4,350 flip-flops, of which 2,826 hold settings. The five FSM tables are 5,120 bits in five
+64\,$\times$\,16 memory blocks of the kit (\f{RM\_IHPSG13\_1P\_64x16\_c2}). At synthesis the logic splits like this:
+settings flip-flops 30\%, the selectors and write decoding around them 37\%, the twelve FIFOs 16\%, the counters
+8\%, and everything else (GLUE, SHR, PIN, FSM logic, CRC, host port) 9\%. Two thirds of the logic is the freedom
+to rewire, not the units.
+
+\section{Inside a block: 64 signals}
+A block has one list of 64 signals. Every unit output is on it, and every unit input has its own
+\emph{selector}: a setting that picks one signal from the part of the list it is offered. Together the
+selectors are the crossbar.
+
+\begin{figure}[h!]
+\centering
+\begin{tikzpicture}
+  \node[draw=ink!70,fill=ink!8,minimum width=163mm,minimum height=6mm,line width=.7pt] (bar) at (70.8mm,-21mm) {\textbf{the block's 64 signals}, each 0 or 1 in every clock};
+  \foreach \i/\c/\t in {0/time/{\textbf{CNT} $\times$6\\tick\\{\footnotesize 6 signals}},
+                        1/data/{\textbf{SHR} $\times$2\\bit out, match,\\FIFO flags\\{\footnotesize 8 signals}},
+                        2/logic/{\textbf{GLUE} $\times$12\\output\\{\footnotesize 12 signals}},
+                        3/seq/{\textbf{FSM} $\times$2\\4 outputs each\\{\footnotesize 8 signals}},
+                        4/pad/{\textbf{PIN, IN}\\rise, fall, level\\{\footnotesize 18 signals}},
+                        5/pad/{from outside\\go $\times$2, CRC $\times$2,\\CROSS in $\times$6\\{\footnotesize 10 signals}},
+                        6/pad/{constants\\0 and 1\\{\footnotesize 2 signals}}} {
+    \node[unit=\c,minimum width=21.6mm,minimum height=19mm,font=\footnotesize] (t\i) at (\i*23.6mm,0) {\t};
+    \draw[wire] (t\i.south) -- (t\i.south |- bar.north);
+  }
+  \foreach \i/\c/\t in {0/time/{\textbf{CNT}\\start, en},
+                        1/data/{\textbf{SHR}\\load, shift,\\data in, push},
+                        2/logic/{\textbf{GLUE}\\4 inputs,\\32 of 64 each},
+                        3/seq/{\textbf{FSM}\\8 inputs,\\3 of every 8},
+                        4/pad/{\textbf{PIN}: out, drive\\\textbf{OUT}: out},
+                        5/logic/{\textbf{CROSS} out\\$\times$3, each\\one GLUE},
+                        6/data/{\textbf{CRC}\\clear, en, send,\\data in\\{\scriptsize block 0 only}}} {
+    \node[unit=\c,minimum width=21.6mm,minimum height=17mm,font=\footnotesize] (b\i) at (\i*23.6mm,-43mm) {\t};
+    \coordinate (m\i) at (\i*23.6mm,-29.5mm);
+    \draw[wire,-] (m\i |- bar.south) -- ($(m\i)+(0,1.3mm)$);
+    \draw[draw=ink!70,fill=white,line width=.6pt] ($(m\i)+(-4mm,1.3mm)$) -- ($(m\i)+(4mm,1.3mm)$) -- ($(m\i)+(2.4mm,-1.3mm)$) -- ($(m\i)+(-2.4mm,-1.3mm)$) -- cycle;
+    \draw[wire] ($(m\i)+(0,-1.3mm)$) -- (b\i.north);
+  }
+  \node[lab,anchor=west] at ($(m5)+(4.3mm,0)$) {selector};
+\end{tikzpicture}
+\caption{Top row: who puts signals on the list. Bottom row: whose inputs choose from it. They are the same
+units, drawn twice. Short lists everywhere except GLUE and FSM inputs (section~\ref{sec:listen}).}
+\end{figure}
+
+\begin{tabularx}{\textwidth}{@{}l L l L@{}}
+\toprule
+\textbf{Number} & \textbf{Signal} & \textbf{Number} & \textbf{Signal} \\ \midrule
+0, 1 & constant 0, constant 1 & 40--47 & FSM $f$, output $k$: $40+4f+k$ \\
+2--13 & output of GLUE 0 to 11 & 48--49 & bit out of SHR 0, 1 \\
+14--19 & tick of CNT 0 to 5 & 50--51 & TX FIFO 0, 1 is empty \\
+20--21 & go 0, 1: a one-clock pulse from the host & 52--53 & RX FIFO 0, 1 is full \\
+22--27 & rise \ \ of PIN 0--3 (22--25), IN 0--1 (26--27) & 54, 55 & CRC bit out, CRC is zero \\
+28--33 & fall \ \ \ the same six places & 56--57 & match of SHR 0, 1 \\
+34--39 & level \ the same six places & 58--63 & CROSS in: three wires from each other block, the lower block's first \\
+\bottomrule
+\end{tabularx}
+
+There are places for four PINs but no block has more than three, so signals 25, 31 and 37 are always 0.
+Block 2 has two PINs, one IN and one FSM, so there 24, 30, 36 (PIN), 27, 33, 39 (IN) and 44 to 47 (FSM) are 0 too.
+
+\section{The units}
+
+\subsection*{\textcolor{time}{CNT}: the counter (\f{src/cnt.sv})}
+\begin{itemize}
+\item 16 bits. While \f{en} is 1 it counts 0, 1, \ldots, \f{period}, 0, \ldots\ The \textbf{tick} is 1 in the clock in
+      which the count is at \f{period} and \f{en} is 1. With \f{en} held at 1 it ticks every \f{period}+1 clocks.
+\item \f{start} loads \f{start\_value} and wins over \f{en}.
+\item The comparison is ``equal'', on purpose. A \f{start\_value} above \f{period} makes the counter run up through 65535
+      to 0 before its first tick: a first wait that is longer than the period. WS2812, DHT22, LIN and the USB
+      device use this.
+\item The tick has no flip-flop, so a counter that counts another's ticks ticks in the same clock. To keep ticks
+      from forming a loop, counters come in pairs (0 and 1, 2 and 3, 4 and 5) and only the odd one may count its
+      partner's ticks. Either may be \emph{started} by its partner's tick.
+\item \f{start} chooses from: GLUE, go, rise, fall, the partner's tick. \f{en} chooses from: 1, GLUE, rise, fall, FSM
+      outputs and, for an odd counter, the partner's tick.
+\end{itemize}
+
+\subsection*{\textcolor{data}{SHR}: shift register, two FIFOs and a comparator (\f{src/shr.sv}, \f{src/fifo.sv})}
+\begin{itemize}
+\item \f{shift}: one bit leaves towards \textbf{bit out}, and \f{din} enters at the other end. \f{lsb\_first} picks the direction.
+\item \f{load}: takes the oldest byte of the TX FIFO and wins over \f{shift}. If the TX FIFO is empty, the register fills
+      with 1s instead, so an idle line stays high.
+\item \f{start\_bit}: a loaded byte gets one extra 0 ahead of it, which is the UART start bit.
+\item \f{push}: stores the 8 bits in the RX FIFO. The FIFO is given the byte \emph{as it will be after this clock's
+      shift}, so \f{push} may come in the same clock as the last \f{shift}. If the FIFO is full the byte is lost and an
+      overflow flag stays up until the host clears that FIFO.
+\item \textbf{Comparator}: \f{match} is 1 while every bit that an 8-bit mask picks equals the same bit of an 8-bit value. It
+      looks at the register in every clock. When a byte is complete it means ``this byte is the one''; while bits
+      shift through it finds a pattern in the stream (the start of an Ethernet frame). With the mask at 0, as after
+      reset, it is always 1.
+\item It resets to all 1s. A stopped block holds the register, but not the FIFOs: the host can fill them before the start.
+\item \f{load} chooses from: GLUE, go, tick, fall. \f{shift}: GLUE, tick, rise, fall. \f{din}: 1, GLUE, a pin level, the
+      bit out of the block's other SHR (two SHRs then make 16 bits). \f{push}: GLUE, tick.
+\item FIFOs are 8 bytes. The fabric hears ``TX empty'' and ``RX full''; the host also reads ``TX full'', ``RX has a
+      byte'' and ``RX overflowed''.
+\item \textbf{Two bits at once.} An SHR that only loads and never shifts is a 2-bit register fed from a FIFO: bit out shows
+      its top bit, and \f{match} with a one-bit mask shows any other. Nobody planned this; the GPIB sender uses it
+      (section~\ref{sec:examples}).
+\end{itemize}
+
+\subsection*{\textcolor{logic}{GLUE}: a lookup table and a flip-flop (\f{src/glue.sv})}
+\begin{itemize}
+\item 16 bits of settings give the answer for each combination of its 4 inputs. The answer goes through a
+      flip-flop: the output is one clock behind the inputs. It resets to 0.
+\item The flip-flop makes a GLUE three things: a logic gate, one bit of memory (feed the output back to an input),
+      and a one-clock delay.
+\item Each input has a selector over 32 of the 64 signals (section~\ref{sec:listen}).
+\item What 206 GLUEs in 37 protocols were used for, counted on 24 December: memory 60, a function of two signals 51,
+      a plain copy 41, of three signals 30, of four 17, an inverter 7. Fifteen of the copies only delayed a tick for a \f{push}; the last hardware change made them needless and they are gone.
+\end{itemize}
+
+\subsection*{\textcolor{seq}{FSM}: a table of states in a memory block (\f{src/fsm\_ram.sv})}
+\begin{figure}[h!]
+\centering
+\begin{tikzpicture}[x=6mm,y=1mm]
+  \foreach \x/\w/\n/\c/\bits in {0/3/wait/seq/{15--13},3/3/check/seq/{12--10},6/6/target row/seq/{9--4},12/4/outputs/seq/{3--0}} {
+    \node[draw=seq,fill=seq!10,line width=.7pt,minimum width=\w*6mm,minimum height=8mm,anchor=west,inner sep=0pt] at (\x,0) {\n};
+    \node[lab] at (\x+\w/2,-7) {bits \bits};
+  }
+  \node[lab,anchor=west,align=left] at (17,0) {\textbf{One row, 16 bits.}\\Stay here until input \emph{wait} is 1.\\Then go to \emph{target row} if input \emph{check}\\is 1, otherwise to the row below.};
+\end{tikzpicture}
+\end{figure}
+\begin{itemize}
+\item 64 rows, 8 inputs, 4 outputs. The outputs of a row are driven for as long as the FSM is in it. After row 63 comes row 0.
+\item A row that must not branch names the same input twice. A row that must not wait names an input that is set to
+      constant 1.
+\item A step takes one clock: the memory is read at the clock edge. The FSM starts at row 0 when its block starts,
+      and its outputs are 0 in the first clock.
+\item Inputs choose from: 1, GLUE, tick, go, rise, fall, level, TX empty, RX full, CRC zero, match. \emph{Not} from FSM
+      outputs, an SHR's bit out, the CRC's bit out or CROSS wires: those pass through a GLUE first.
+\item Outputs are heard by GLUEs, by \f{en} of a CNT, by PIN and OUT, and by the CRC. \emph{Not} by an SHR: an FSM that
+      loads or shifts one does it through a GLUE.
+\item Longest tables so far: the USB device, 59 states in 63 rows; the CAN receiver that acknowledges, 40 states
+      in 44 rows; the I\textsuperscript{2}C target, 16 states in 18 rows.
+\end{itemize}
+
+\subsection*{\textcolor{pad}{PIN, OUT, IN}: the pins (\f{src/pin.sv})}
+\begin{itemize}
+\item \textbf{In}: the pad passes two flip-flops and becomes \textbf{level}. \textbf{rise} and \textbf{fall} are one-clock
+      pulses in the first clock that shows the new level. A PIN listens also while it drives.
+\item \textbf{Out}: \f{out} and \f{oe} (drive) each pick a signal, and both pass a flip-flop on the way to the pad. With
+      \f{open\_drain} the pin only ever pulls low: a 1 is sent by letting go.
+\item \f{out} chooses from: 1, an SHR's bit out, GLUE, FSM, the CRC's bit out. \f{oe} chooses from: 1, GLUE, FSM.
+\item An \textbf{OUT} only drives, with the same choices as \f{out}. An \textbf{IN} only listens.
+\item While its block is stopped a PIN is let go and an OUT is \textbf{low}. So a wire that must rest high before the
+      start, such as a chip select, needs a PIN.
+\end{itemize}
+
+\subsection*{\textcolor{data}{CRC}: one checksum for the chip (\f{src/crc.sv})}
+\begin{itemize}
+\item 1 to 16 bits, any polynomial. It can start from all 0s or all 1s and can send the checksum inverted.
+\item Four inputs, all chosen from signals of \textbf{block 0}: \f{clear} (GLUE, go, FSM), \f{en} (GLUE, tick, rise,
+      fall), \f{send} (GLUE, FSM), \f{din} (GLUE, an SHR's bit out, a pin level).
+\item \textbf{bit out} passes \f{din} through while \f{send} is 0, and gives the checksum, top bit first, while \f{send}
+      is 1. A wire that follows it carries the data and then the checksum.
+\item \textbf{zero} is 1 while the register is 0. After a message and its checksum have gone in, that means nothing
+      was damaged. This works only for checksums that are not sent inverted.
+\item All three blocks hear both outputs. It stops with block 0.
+\end{itemize}
+
+\section{Who may listen to what}\label{sec:listen}
+\begin{tabularx}{\textwidth}{@{}l L@{}}
+\toprule
+\textbf{Input} & \textbf{May choose from (always of its own block, and always 0)} \\ \midrule
+CNT \f{start} & GLUE, go, rise, fall, the partner's tick \\
+CNT \f{en} & 1, GLUE, rise, fall, FSM outputs; an odd CNT also its partner's tick \\
+SHR \f{load} & GLUE, go, tick, fall \\
+SHR \f{shift} & GLUE, tick, rise, fall \\
+SHR \f{din} & 1, GLUE, level, the other SHR's bit out \\
+SHR \f{push} & GLUE, tick \\
+PIN \f{out}, OUT & 1, an SHR's bit out, GLUE, FSM outputs, CRC bit out \\
+PIN \f{oe} & 1, GLUE, FSM outputs \\
+CROSS out & GLUE \\
+CRC \f{clear} / \f{en} / \f{send} / \f{din} & GLUE, go, FSM / GLUE, tick, rise, fall / GLUE, FSM / GLUE, an SHR's bit out, level \\
+FSM input $k$ & signal $i$ if $k$ is $i$, $i+1$ or $i+3$, counted round after 7, and $i$ is one of: 1, GLUE, tick, go, rise, fall, level, TX empty, RX full, CRC zero, match \\
+GLUE input $k$ & signal $i$ if $k$ is $i \bmod 4$ or $(i+1+\lfloor i/4\rfloor \bmod 3) \bmod 4$. Any kind of signal \\
+\bottomrule
+\end{tabularx}
+
+``GLUE'' in a short list means any of the block's 12, ``tick'' any of its 6 counters, and so on. A select
+number that an input is not offered reads as 0.
+
+\subsection*{The GLUE rule}
+Every GLUE input is offered exactly 32 of the 64 signals: two out of every group of four. Seen from a signal,
+it reaches two of the four inputs.
+
+\begin{figure}[h!]
+\centering
+\begin{tikzpicture}[x=13mm,y=4.6mm]
+  \foreach \k in {0,1,2,3} \node[lab,font=\small\bfseries] at (\k,1.2) {input \k};
+  \foreach \name/\ins [count=\r] in {constant 1 (1)/{1,2}, GLUE 0 (2)/{2,3}, GLUE 1 (3)/{0,3}, tick of CNT 0 (14)/{2,3},
+      tick of CNT 1 (15)/{0,3}, go 0 (20)/{0,3}, rise of PIN 0 (22)/{1,2}, fall of PIN 0 (28)/{0,2},
+      level of PIN 0 (34)/{1,2}, level of IN 0 (38)/{2,3}, FSM 0 output 0 (40)/{0,2}, bit out of SHR 0 (48)/{0,1},
+      TX FIFO 0 empty (50)/{2,3}, RX FIFO 0 full (52)/{0,2}, CRC bit out (54)/{0,2}, CRC zero (55)/{1,3},
+      match of SHR 0 (56)/{0,3}, first CROSS wire in (58)/{1,2}} {
+    \node[lab,anchor=east] at (-.7,-\r+1) {\name};
+    \foreach \k in {0,1,2,3} \node[draw=ink!35,circle,minimum size=2.4mm,inner sep=0pt] at (\k,-\r+1) {};
+    \foreach \k in \ins \node[fill=logic,circle,minimum size=2.4mm,inner sep=0pt] at (\k,-\r+1) {};
+  }
+\end{tikzpicture}
+\caption{Eighteen rows of the rule, with each signal's number. A filled dot means that input offers the signal.}
+\end{figure}
+
+A lookup table does not care on which input a signal arrives: the 16 bits are just written in another order.
+So a signal only has to reach \emph{one} input. The catch is that the signals one GLUE needs must arrive on
+\emph{different} inputs. In the figure, GLUE 1, the tick of CNT 1 and go 0 all reach only inputs 0 and 3, so one
+GLUE cannot combine those three. With GLUE 2 in place of GLUE 1 (inputs 0 and 2) it fits.
+
+The software does this bookkeeping. A settings file only names signals; \f{host/chipmunk.py} seats them on
+inputs, writes the 16 bits in the matching order, and stops with a clear message if they compete. The placer
+then tries other unit numbers.
+
+\textbf{What the rule costs.} Measured on 24 December on 150 random sets of four and of five protocols:
+a count of units alone predicts exactly the sets that the placer fits. On those protocols the GLUE rule and the
+FSM rule cost nothing; the limit is the number of units.
+
+\textbf{Why the lists are short.} Wiring limits this chip, not the area of its units. A selector needs a real wire
+from every signal it offers, although it uses one at a time. The 36 GLUEs alone have
+$36\times4\times32=4{,}608$ such wire ends. An early version let every GLUE hear every signal on the chip: it
+could be laid out with 16 GLUEs, and with 24 the router reported 4,226 overflows. Three steps fixed it: a unit
+hears only its own block, blocks talk through a few registered CROSS wires, and a GLUE input hears half of the
+block's signals. The final chip routes with no overflow.
+
+\section{What costs a clock}
+\begin{tabularx}{\textwidth}{@{}l L@{}}
+\toprule
+\textbf{Step} & \textbf{Delay} \\ \midrule
+Pad to level, rise, fall & the level shows 1 to 2 clocks after the pad changes (two flip-flops) \\
+CNT \f{en} to tick & none. A tick can shift an SHR and push its byte in the same clock \\
+GLUE & 1 clock \\
+FSM & 1 clock from an input to the next row and its outputs \\
+SHR \f{shift} to bit out & 1 clock \\
+\f{out} or \f{oe} to the pad & 1 clock \\
+CROSS & 1 clock, and then the clock of the GLUE that hears it \\
+\bottomrule
+\end{tabularx}
+
+The shortest way from a pin through logic back to a pin is pad, level, GLUE, pad: the answer leaves 3 to 4 clocks
+(50 to 67 ns) after the edge arrived. The fastest protocols so far: an SPI controller at 10 MHz, an SPI
+target up to 4 MHz, and 10BASE-T Ethernet, where a bit is 6 clocks.
+
+\section{Stopping and starting}
+\begin{itemize}
+\item After reset every setting is 0 and every block is \textbf{stopped}. The chip lets go of its PINs as soon as the
+      reset wire is pulled, even without a clock.
+\item Each block has a \textbf{run} bit. While it is 0 the block's CNTs, SHRs and GLUEs are held in their reset state,
+      its FSMs wait at row 0 with their outputs at 0, its PINs are let go, and its OUTs and CROSS wires are low.
+\item Two things keep going in a stopped block. The FIFOs, so the host can fill them first. And the flip-flops behind
+      the pads: they reset to 1, and if they were held, a wire that is low would look like a falling edge just
+      after the start.
+\item Settings may be written in any order while a block is stopped. FSM rows can \emph{only} be written then. The
+      memory blocks are not cleared by reset, so the host writes every row a table can reach.
+\item The library writes in this order: stop the blocks, all settings (0 for every register not in use, so nothing is
+      left of the protocols before), start the blocks in use, and last the selects
+      that switch pins on. A GLUE that rests at 1 begins at 0, and a pin that was already on would show that for
+      a clock or two.
+\end{itemize}
+
+\section{Between blocks: CROSS wires and links}
+\begin{figure}[h!]
+\centering
+\begin{tikzpicture}
+  \foreach \b/\x/\t in {0/0/{lanes 0, 1},1/60/{lanes 2, 3},2/120/{lanes 4, 5}} {
+    \node[block,minimum width=36mm,minimum height=18mm,align=center] (k\b) at (\x mm,0) {\textbf{Block \b}\\\t};
+  }
+  \draw[bus=logic] ($(k0.east)+(0,4mm)$) -- node[above,lab]{CROSS 0--2} ($(k1.west)+(0,4mm)$);
+  \draw[bus=logic] ($(k1.west)+(0,-4mm)$) -- node[below,lab]{CROSS 3--5} ($(k0.east)+(0,-4mm)$);
+  \draw[bus=logic] ($(k1.east)+(0,4mm)$) -- node[above,lab]{CROSS 3--5} ($(k2.west)+(0,4mm)$);
+  \draw[bus=logic] ($(k2.west)+(0,-4mm)$) -- node[below,lab]{CROSS 6--8} ($(k1.east)+(0,-4mm)$);
+  \draw[bus=logic] ($(k0.north)+(4mm,0)$) -- ++(0,9mm) -| node[pos=.25,above,lab]{CROSS 0--2} ($(k2.north)+(-4mm,0)$);
+  \draw[bus=logic] ($(k2.north)+(4mm,0)$) -- ++(0,15mm) -| node[pos=.25,above,lab]{CROSS 6--8} ($(k0.north)+(-4mm,0)$);
+  \node[draw=data,fill=data!8,minimum width=156mm,minimum height=7mm,line width=.7pt] (lk) at (60mm,-20mm) {\textbf{links}: any RX FIFO can feed any TX FIFO, a byte per clock, with no host};
+  \foreach \b in {0,1,2} \draw[bus=data,<->] (k\b.south) -- (k\b.south |- lk.north);
+\end{tikzpicture}
+\caption{What joins the blocks. Block $b$ sends CROSS wires $3b$ to $3b+2$; both other blocks hear all three.}
+\end{figure}
+
+\textbf{CROSS.} Each of a block's three CROSS wires picks one of its GLUEs, passes a flip-flop, and is offered to the
+GLUE inputs of both other blocks. Nothing else crosses: a far-away counter or pin goes through a GLUE, the wire,
+and a GLUE again, two clocks in all.
+
+\textbf{Links.} A setting of an SHR says ``my TX FIFO takes its bytes from RX FIFO $r$, not from the host''. A byte
+moves whenever one waits and there is room. Any lane can feed any lane; an RX FIFO feeds at most one TX FIFO.
+Host pushes to a linked TX FIFO are ignored.
+
+Together they make \textbf{converters} that need no host once set up. Five exist: UART to SPI both ways, an SPI
+chip on an I\textsuperscript{2}C bus, an I\textsuperscript{2}C bus for an SPI controller, a UART on an
+I\textsuperscript{2}C bus, and a CAN bus on a serial port. The links carry the bytes; where a transfer on one side
+must be one transfer on the other, CROSS wires carry its beginning and end. A link also makes a FIFO longer:
+the USB device chains two to hold a 12-byte packet.
+
+\section{The host port}\label{sec:host}
+An SPI target, mode 0, most significant bit first (\f{src/host\_port.sv}). A message lasts while CS is low. Its first
+byte is a command in the top 3 bits and an argument in the low bits.
+
+\begin{tabularx}{\textwidth}{@{}l l L@{}}
+\toprule
+\textbf{First byte} & \textbf{Command} & \textbf{What follows} \\ \midrule
+\f{00}\,+\,A & set registers & A is address bits 10 to 8. Then address bits 7 to 0, then values; the address moves on by itself. FSM rows are registers too \\
+\f{20}\,+\,L & push & bytes for the TX FIFO of lane L \\
+\f{40}\,+\,L & read & the chip sends bytes from the RX FIFO of lane L, or 0 when it is empty \\
+\f{60} & go & each byte is a mask, bit $n$ for lane $n$: all its lanes get their go pulse in the same clock \\
+\f{80}, \f{A0} & clear TX, clear RX & masks as for go. Clearing an RX FIFO also clears its overflow flag \\
+\f{C0} & status & the chip sends four masks, over and over: TX empty, TX full, RX full, RX overflowed \\
+\f{E0} & nothing & free \\
+\bottomrule
+\end{tabularx}
+
+While the host sends any command byte it reads one byte back: bit 7 says some RX FIFO overflowed, and bits 5 to 0
+say which lanes have a byte waiting.
+
+\begin{figure}[h!]
+\centering
+\begin{tikzpicture}
+  \node[unit=data,minimum width=34mm,minimum height=15mm] (cfg) at (0,0) {\textbf{1. Set up}\\stop, settings and\\tables, start, pins};
+  \node[unit=data,minimum width=34mm,minimum height=15mm] (push) at (44mm,0) {\textbf{2. Queue}\\bytes into the TX\\FIFO of a lane};
+  \node[unit=data,minimum width=34mm,minimum height=15mm] (go) at (88mm,0) {\textbf{3. Go}\\one pulse, several\\lanes at once};
+  \node[unit=data,minimum width=34mm,minimum height=15mm] (rd) at (132mm,0) {\textbf{4. Read}\\status and the\\RX FIFOs};
+  \draw[wire] (cfg)--(push); \draw[wire] (push)--(go); \draw[wire] (go)--(rd);
+  \draw[wire] (rd.south) -- ++(0,-6mm) -| node[pos=.25,below,lab]{next message: no new setup needed} (push.south);
+\end{tikzpicture}
+\caption{What the host does. The chip keeps the exact timing; the host keeps the 8-byte FIFOs from running empty or full.}
+\end{figure}
+
+The port samples SCK with the chip's clock. The tests run it at about 5 MHz, and at 10 MHz where a protocol needs
+the bytes that fast. The chip's answer appears 2 to 3 clocks (up to 50 ns) after SCK falls, so a host that reads
+at 10 MHz must take each bit half an SCK period late.
+
+\section{Register map}
+Addresses have 11 bits. Each block has a page: \f{000} for block 0, \f{100} for block 1, \f{200} for block 2.
+A select is a 6-bit signal number, except a GLUE's, which has 5 bits and counts through the 32 signals that input is
+offered, in order. Two-byte values have the low byte first.
+
+\begin{tabularx}{\textwidth}{@{}l l L@{}}
+\toprule
+\textbf{Offset in the page} & \textbf{Unit} & \textbf{Bytes} \\ \midrule
+\f{00}\,+\,8$c$ & CNT $c$ & 0--1 period, 2--3 start value, 4 select of \f{start}, 5 select of \f{en} \\
+\f{30}\,+\,8$s$ & SHR $s$ & 0 flags: bit 0 \f{lsb\_first}, bit 1 \f{start\_bit}, bit 2 linked, bits 6--4 the lane it is linked from. 1--4 selects of \f{load}, \f{shift}, \f{din}, \f{push}. 5 match value, 6 match mask \\
+\f{40}\,+\,8$g$ & GLUE $g$ & 0--1 the lookup table, 2--5 selects of inputs 0 to 3 \\
+\f{A0}\,+\,8$f$ & FSM $f$ & 0--7 selects of inputs 0 to 7 \\
+\f{B0}\,+\,4$p$ & PIN $p$ & 0 open drain, 1 select of \f{out}, 2 select of \f{oe} \\
+\f{C0}\,+\,$o$ & OUT $o$ & its select \\
+\f{C8}\,+\,$x$ & CROSS $x$ & its select \\ \midrule
+\textbf{Address} & & \\ \midrule
+\f{300} & run & bit $b$ starts block $b$ \\
+\f{308}--\f{30E} & CRC & 0--1 polynomial, pushed up so its top bit is bit 15. 2: bit 0 start from 1s, bit 1 send inverted. 3--6 selects of \f{clear}, \f{en}, \f{send}, \f{din} \\
+\f{400}\,+\,\f{100}$b$\,+\,\f{80}$f$\,+\,2$r$ & FSM rows & row $r$ of FSM $f$ in block $b$: the high byte, then the low byte. The row is written when the low byte arrives, and only while the block is stopped \\
+\bottomrule
+\end{tabularx}
+
+\section{The pads}
+\begin{tabularx}{\textwidth}{@{}l L l L@{}}
+\toprule
+\textbf{Pad} & \textbf{Use} & \textbf{Pad} & \textbf{Use} \\ \midrule
+\f{ui\_in[0]} & host CS, active low & \f{uo\_out[0]} & host MISO \\
+\f{ui\_in[1]} & host SCK & \f{uo\_out[7:1]} & OUT 0 to 6 \\
+\f{ui\_in[2]} & host MOSI & \f{uio[7:0]} & PIN 0 to 7 \\
+\f{ui\_in[7:3]} & IN 0 to 4 & \f{clk}, \f{rst\_n} & 60 MHz; reset is released on a clock edge inside \\
+\bottomrule
+\end{tabularx}
+
+\section{The software}
+\textbf{Settings files} (\f{host/chipmunk.py}). A protocol is a short Python file of named connections, such as
+\f{c.shr(1, lsb\_first=1, shift="cnt2", din="in0.level", push="cnt3")}. The library knows the tables of
+section~\ref{sec:listen}: it refuses a connection the chip does not have, with a message that says which. A GLUE
+is written as a Python function of its signals; the library works out the 16 bits. The result is a list of
+(address, byte) writes and the SPI messages that carry them.
+
+\textbf{FSM tables.} A table is written as named states, each \f{(wait for, next, outputs)} or
+\f{(wait for, check, if yes, if no, outputs)}. On the chip the ``no'' branch is always the row below, so the
+library puts the ``no'' state right below its row. Where that state already sits below another row, it adds a row:
+a copy of the state if it does not branch, otherwise a \emph{jump} row that waits for constant 1 and goes there. A
+jump row drives the outputs of the state it goes to, so outputs are on time, but that state looks at its inputs one
+clock late. This is why 59 states of the USB device take 63 rows.
+
+\textbf{The placer} (\f{host/place.py}). Given several protocols, each written for one block, it moves each to free
+units of some block and renumbers its signals, trying numbers until every GLUE and FSM seats. A pin that only
+drives may become an OUT unless it is marked \f{idle\_high}, and one that only listens an IN. A lane keeps the
+number of its SHR. The placer keeps a protocol inside one block; the converters, the USB device and the GPIB
+sender span blocks and were arranged by hand.
+
+\textbf{Waves} (\f{host/waves.py}). For 15 slow protocols the host works out the wave and the chip plays or records it
+with exact timing, knowing nothing of the protocol: a wave player (2 CNT, 3 GLUE, 1 SHR) and a recorder.
+
+\section{Three examples}\label{sec:examples}
+\subsection*{A UART receiver: five units, no FSM}
+\begin{figure}[h!]
+\centering
+\begin{tikzpicture}[node distance=0mm]
+  \node[unit=pad,minimum width=22mm,minimum height=14mm] (in) at (0,0) {\textbf{IN 0}\\RXD wire};
+  \node[unit=logic,minimum width=30mm,minimum height=14mm] (st) at (40mm,0) {\textbf{GLUE 5}: start\\falling edge,\\and not busy};
+  \node[unit=logic,minimum width=30mm,minimum height=14mm] (bz) at (40mm,-29mm) {\textbf{GLUE 9}: busy\\from start until\\the byte is done};
+  \node[unit=time,minimum width=32mm,minimum height=14mm] (bit) at (87mm,0) {\textbf{CNT 2}: bit time\\520 clocks, ticks in\\the middle of a bit};
+  \node[unit=time,minimum width=32mm,minimum height=14mm] (byte) at (87mm,-29mm) {\textbf{CNT 3}: counts\\start bit + 8 bits,\\then ticks};
+  \node[unit=data,minimum width=26mm,minimum height=14mm] (shr) at (134mm,0) {\textbf{SHR 1}\\takes in the bits};
+  \node[unit=data,minimum width=26mm,minimum height=10mm] (ff) at (134mm,-29mm) {\textbf{RX FIFO 1}\\to the host};
+  \draw[wire] (in) -- node[above,lab]{fall} (st);
+  \draw[wire] (st) -- node[above,lab]{start} (bit);
+  \draw[wire] ($(st.south)+(-4mm,0)$) -- node[left,lab]{set} ($(bz.north)+(-4mm,0)$);
+  \draw[wire] ($(bz.north)+(4mm,0)$) -- node[right,lab]{block} ($(st.south)+(4mm,0)$);
+  \draw[wire] ($(bz.east)+(0,4mm)$) -- ++(7mm,0) |- node[pos=.22,right,lab]{run} ($(bit.west)+(0,-4mm)$);
+  \draw[wire] (bit) -- node[above,lab]{shift} (shr);
+  \draw[wire] (bit) -- node[right,lab]{count} (byte);
+  \draw[wire] (byte) -- node[above,lab]{done: push} (ff);
+  \draw[wire] (byte.south) -- ++(0,-6mm) -| node[pos=.25,below,lab]{done: not busy} (bz.south);
+  \draw[wire,draw=data] (in.north) -- ++(0,7mm) -| node[pos=.25,above,lab]{level: the bit itself} (shr.north);
+  \draw[wire,draw=data] (shr.east) -- ++(4mm,0) |- node[pos=.25,right,lab]{byte} (ff.east);
+\end{tikzpicture}
+\caption{The UART receiver of \f{test/fabric\_config.py}, 115200 baud. The start signal also restarts CNT 3, which
+is not drawn. Orange counts time, green is logic, blue carries data.}
+\end{figure}
+
+CNT 2 has period 519, so a bit is 520 clocks (60 MHz / 115200 = 520.8). Its start value is 260, so its first tick
+falls in the middle of the start bit and every later one in the middle of a data bit. CNT 3 is its odd partner and
+counts those ticks; at the ninth it ticks, in the same clock as the last shift, and that tick stores the byte and
+ends ``busy''.
+
+\subsection*{A GPIB sender: one FSM, and two bits from each SHR}
+GPIB has 8 data wires, EOI and ATN to set for each byte, and a three-wire handshake. Five SHRs that never shift
+hold the ten wires, two each: the host queues five bytes per GPIB byte, and one ``next'' pulse loads all five. The
+pulse comes from the FSM in block 0, through a GLUE, and reaches blocks 1 and 2 over a CROSS wire.
+
+\begin{tabularx}{\textwidth}{@{}r l P{44mm} P{40mm} L@{}}
+\toprule
+\textbf{Row} & \textbf{State} & \textbf{Wait for} & \textbf{Then} & \textbf{Outputs while here} \\ \midrule
+0 & idle & go 0 & row 1 & \\
+1 & more & 1 & row 7 if TX FIFO 0 is empty, else row 2 & \\
+2 & next & 1 & row 3 & next byte: load the five SHRs \\
+3 & settle & tick of CNT 0 (2.2 \textmu s) & row 4 & let CNT 0 run \\
+4 & ready & NRFD high & row 5 & \\
+5 & valid & NDAC high & row 6 & DAV low \\
+6 & taken & NDAC low (a GLUE inverts it) & row 1 & \\
+7 & let go & 1 & row 0 & next byte: the FIFOs are empty, so all wires are let go \\
+\bottomrule
+\end{tabularx}
+
+Units: 1 CNT, 9 GLUE, 5 SHR, 1 FSM, 1 CROSS, all 8 PINs, 5 OUTs, 2 INs, across all three blocks
+(\f{trial/gpib.py}). It only sends.
+
+\subsection*{A low-speed USB device: what the chip does and what the host does}
+USB asks for an answer within 6.5 bit times (4.3 \textmu s) of a packet, too soon for a program behind an SPI port.
+So the chip does everything that is due within bit times, and the host program does the rest.
+
+\begin{tabularx}{\textwidth}{@{}l L@{}}
+\toprule
+\textbf{Chip} & Finds the bits from the edges of D$-$ (a bit is 40 clocks). Takes out and puts in the stuffed bits. Stores every packet for the host. After a SETUP or OUT to its address and the data that follows, sends ACK. After an IN to its address, sends the packet the host left in the TX FIFO, or NAK if there is none. Answers begin 2.2 to 5.2 bit times after the host's packet \\
+\textbf{Host} & Reads the packets and decides what to answer: descriptors, the 16-bit checksums, a new address (one register) \\
+\textbf{Units} & every unit of block 0, and 2 GLUEs and an SHR of block 1 to make the TX FIFO 16 bytes long. One FSM, 59 states \\
+\bottomrule
+\end{tabularx}
+
+\section{What has been shown}
+All in simulation of the RTL unless a line says otherwise.
+
+\begin{tabularx}{\textwidth}{@{}P{38mm} L@{}}
+\toprule
+Protocols & \textbf{60}, counting one per specification. 42 are in the README's count: 27 with settings of their own and 15 as waves worked out by the host. 18 came later: the low-speed USB device, and 17 in \f{trial/} such as AC'97, S/PDIF, GPIB, LPC, SWIM and USB Power Delivery, most of them sending only \\
+New sides of counted ones & 10BASE-T Ethernet in, a PS/2 keyboard, an I\textsuperscript{2}C controller that starts again without a stop \\
+Converters & 5, with no host once set up \\
+At once & five different protocols through the pins in one test (I\textsuperscript{2}C, PS/2, UART, WS2812, SPI). Of the 703 pairs of 38 single protocols all fit but three: the pairs among CAN frames out, the CAN receiver that acknowledges and the CAN sender that gives way, which each need the one CRC. Of 150 random sets each: every set of three, 88\% of the sets of four, 63\% of the sets of five \\
+Stretch goals & low-speed USB device: a model of a USB port sets up a keyboard and reads two key presses. 10BASE-T out and in: frames of 64 to 1518 bytes; one test receives a frame and then sends one \\
+A random sample & 20 of sigrok's 102 protocol decoders, drawn by a public random number after the rules were written. For each, the chip's wires were recorded and given to sigrok's own decoder. \textbf{20 of 20 passed}, with no change to the chip; of all 102, 100 pass (\f{trial/RESULTS.md}) \\
+Tests & 59 unit tests, 25 chip-level tests through the pins and the host port, lint. All 25 chip-level tests also pass on the laid-out netlist, without gate delays \\
+Proofs & each kind of unit, the wiring as the library sets it, the host port, and that protocols on the chip cannot
+disturb each other, for any length of time (\f{formal/}) \\
+Not done & no proof of a whole protocol; no run on an FPGA or on a real device \\
+\bottomrule
+\end{tabularx}
+
+What the 20 of 20 does not say: the testbenches of the trial fill the fabric directly with the bytes the host port
+would bring, not through the SPI port; a pass is one side of a protocol and a few messages, not conformance; and the
+rules were not published before the draw.
+
+\section{The layout}
+\begin{tabularx}{\textwidth}{@{}P{38mm} L@{}}
+\toprule
+Process, size & IHP 130 nm CMOS (\f{sg13cmos5l}), 8\,$\times$\,4 Tiny Tapeout tiles, 61.6\% filled \\
+Cells & 668,133 \textmu m\textsuperscript{2}, and 76,200 \textmu m\textsuperscript{2} for the five memory blocks, which sit in a row along the top edge \\
+Clock & 60 MHz (16.667 ns) \\
+Slack after routing & setup $+$4.94 ns at the slow corner, hold $+$0.160 ns at the fast corner \\
+Wire, power & 1.84 m of wire; the tool's power estimate is about 22 mW \\
+Checks & routing errors, antenna, LVS and KLayout DRC: 0. Tiny Tapeout's precheck passed. One capacitance warning (0.067 pF against 0.064 on a memory output) and 147 slew warnings; timing passes with them \\
+Switched off in the flow & the errors on power-grid violations and illegal overlaps (50 and 20 known false alarms where the tile's power stripes cross the memory blocks), the IR-drop report, which stops on the same crossings, and Magic's DRC, which does not finish on a memory block \\
+Where it was built & our own build of \f{e4f58db}, with the tool versions of GitHub's workflow (LibreLane 3.1.0). On GitHub the three-block chip (\f{86335d9}, one change to the shift register earlier) built and passed every job; the builds since have not started for a billing limit \\
+\bottomrule
+\end{tabularx}
+
+\newpage
+\section{Limits}\label{sec:limits}
+What the chip cannot do, or does badly, with where it showed. ``Hardware'' in the last column means only a change to
+\f{src/} would lift it; none is planned.
+
+\begin{tabularx}{\textwidth}{@{}P{37mm} L P{33mm}@{}}
+\toprule
+\textbf{Limit} & \textbf{Where it shows} & \textbf{Lifted by} \\ \midrule
+A unit hears only its own block & A protocol's piece must fit 6 CNT, 12 GLUE, 2 SHR. Ethernet out and the CAN sender that gives way fill a block; USB needs a block and part of a second & software: a placer that splits a protocol and uses CROSS \\
+Six SHRs & They run out first when packing. 29 of 40 SHR uses leave one of the two FIFOs idle. In a model run on 24 December, a third SHR per block with one FIFO raised the fitting sets of five from 84 to 113 of 150 & hardware \\
+One wire per SHR & No QSPI or SD cards in 4-bit mode, and no listening to 8 wires at once. LPC runs at 15 of its 33 MHz. A bus that waits for a handshake works (GPIB), with two wires per SHR & hardware \\
+One CRC, 16 bits, block 0, tests for zero only & A CAN receiver and a CAN sender cannot run at once. No CAN FD (17 and 21 bits) and no Ethernet checksum (32 bits). It cannot check a checksum that is sent inverted, as USB's are, so the USB device says ACK before the checksum is checked & hardware \\
+Whole clocks only & Times are multiples of 16.7 ns. Ethernet in allows an edge 8 ns off its place where the standard asks 13.5 ns. S/PDIF needs 9.77 clocks per cell; cells of 9 and 10 clocks are mixed and edges are up to 0.16 cell off & a faster clock \\
+The host learns only bytes and flags & No end of frame, no error, no event: a USB bus reset is not reported. The host polls. Command \f{E0} is free & hardware \\
+FIFOs of 8 bytes & The host must keep pace: 10 Mbit/s for a long Ethernet frame, 336,000 bytes a second for S/PDIF. Links can chain FIFOs & hardware \\
+Host port timing & Reading at 10 MHz needs the host to sample late (section~\ref{sec:host}) & hardware \\
+Start-up state & GLUEs begin at 0 and OUTs are low while stopped. Hence ``pins on last'', \f{idle\_high} wires on the 8 PINs only, and guard logic in five settings files & hardware \\
+FSM inputs & An FSM cannot hear FSM outputs, an SHR's bit out or CROSS directly, and a jump row costs a clock. The five FSMs themselves have never limited a set: 14 of 37 protocols use one, none two & a GLUE in between \\
+Speed & 3 to 4 clocks from a pin through logic to a pin. Nothing above 10 Mbit/s & a faster clock \\
+\bottomrule
+\end{tabularx}
+
+\newpage
+\appendix
+\section{What each protocol uses}
+From \f{python3 host/usage.py}, out of the number on the chip. A dash means none.
+
+{\small
+\begin{tabularx}{\textwidth}{@{}L r r r r r r r@{}}
+\toprule
+\textbf{Protocol} & \textbf{Pins} & \textbf{CNT} & \textbf{GLUE} & \textbf{SHR} & \textbf{FSM} & \textbf{States} & \textbf{CRC} \\
+ & of 20 & of 18 & of 36 & of 6 & of 5 & 320 rows & of 1 \\ \midrule
+UART send & 1 & 1 & -- & 1 & -- & -- & -- \\
+UART receive & 1 & 2 & 2 & 1 & -- & -- & -- \\
+SPI controller & 4 & 2 & 5 & 1 & -- & -- & -- \\
+SPI target & 4 & 1 & 4 & 1 & -- & -- & -- \\
+I2C controller, write and read & 2 & 3 & 7 & 1 & 1 & 9 & -- \\
+I2S audio out & 3 & 3 & 5 & 1 & -- & -- & -- \\
+WS2812 LED strip & 1 & 2 & 4 & 1 & 1 & 4 & -- \\
+1-Wire controller & 1 & 4 & 5 & 1 & 1 & 8 & -- \\
+DMX512 lighting out & 1 & 2 & 2 & 1 & 1 & 5 & -- \\
+PS/2 keyboard in & 2 & 3 & 2 & 1 & -- & -- & -- \\
+NEC infrared out & 1 & 4 & 6 & 1 & 1 & 8 & -- \\
+CAN frames out & 1 & 4 & 7 & 1 & 1 & 4 & 1 \\
+CAN listener & 1 & 3 & 5 & 1 & 1 & 4 & -- \\
+CAN receiver that acknowledges & 2 & 4 & 9 & 1 & 1 & 40 & 1 \\
+CAN sender that waits and gives way & 2 & 6 & 12 & 1 & 1 & 7 & 1 \\
+DShot600 to a motor controller & 1 & 2 & 4 & 1 & 1 & 4 & -- \\
+Wiegand card reader in & 2 & 3 & 5 & 1 & -- & -- & -- \\
+DHT22 / DHT11 sensor & 1 & 4 & 3 & 1 & -- & -- & -- \\
+RS-485 / Modbus out & 2 & 2 & 3 & 1 & -- & -- & -- \\
+DALI lighting out & 1 & 2 & 7 & 1 & 1 & 5 & -- \\
+JTAG controller & 4 & 2 & 5 & 2 & -- & -- & -- \\
+LIN commander, sending & 1 & 2 & 2 & 1 & 1 & 3 & -- \\
+LIN commander, hearing the bus & 1 & 2 & 2 & 1 & -- & -- & -- \\
+DCC model railway out & 1 & 2 & 3 & 1 & 1 & 4 & -- \\
+HX711 scales & 2 & 3 & 5 & 1 & -- & -- & -- \\
+NEC infrared in & 1 & 4 & 3 & 1 & -- & -- & -- \\
+SWD debug port & 2 & 2 & 8 & 2 & -- & -- & -- \\
+MDIO to an Ethernet chip & 2 & 2 & 8 & 2 & -- & -- & -- \\
+SSI encoder & 2 & 2 & 5 & 1 & -- & -- & -- \\
+Quadrature encoder & 2 & -- & 7 & 1 & -- & -- & -- \\
+Hobby servo & 1 & 3 & 3 & -- & -- & -- & -- \\
+10BASE-T Ethernet out & 2 & 6 & 12 & 1 & -- & -- & -- \\
+10BASE-T Ethernet in & 1 & 3 & 4 & 1 & -- & -- & -- \\
+Low-speed USB device (two blocks) & 2 & 6 & 14 & 3 & 1 & 59 & -- \\
+I2C target & 2 & 1 & 12 & 1 & 1 & 16 & -- \\
+Wave player, for the codes of host/waves.py & 1 & 2 & 3 & 1 & -- & -- & -- \\
+Wave recorder, for the codes of host/waves.py & 1 & 3 & 5 & 1 & -- & -- & -- \\
+BiSS-C encoder & 2 & 2 & 5 & 1 & -- & -- & -- \\
+Stepper motor driver (and a pin for the direction) & 1 & 2 & 3 & -- & -- & -- & -- \\
+Two-wire wave player: TM1637, ARINC 429, MIL-STD-1553 out & 2 & 2 & 3 & 2 & -- & -- & -- \\
+UART to SPI bridge, both ways & 6 & 6 & 10 & 3 & -- & -- & -- \\
+\bottomrule
+\end{tabularx}}
+
+{\small Not in this table, because they are in \f{trial/} only: AC'97 (4 CNT, 12 GLUE, 3 SHR), the PS/2 keyboard
+(3 CNT, 4 GLUE, 1 SHR), S/PDIF out (6 CNT, 7 GLUE, 1 SHR, 1 FSM of 28 states), the I\textsuperscript{2}C controller
+that starts again without a stop (3 CNT, 8 GLUE, 1 SHR, 1 FSM of 11 states) and the GPIB sender (above).}
+\end{document}

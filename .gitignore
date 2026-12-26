@@ -25,4 +25,6 @@ formal/isolation_*
 docs/*
 !docs/info.md
 !docs/protocols.md
+!docs/architecture.tex
+!docs/architecture.pdf
 explore/

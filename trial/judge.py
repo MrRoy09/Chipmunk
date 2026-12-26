@@ -49,7 +49,7 @@ if "again" not in sys.argv:
         more.append(f"+{tag}={build / name}.{tag}")
     subprocess.run(["vvp", "-n", str(build / f"{name}_tb"), f"+cfg={build / name}.hex", f"+rec={build / name}.log", *more,
                     *getattr(spec, "FLAGS", [])],
-                   cwd=root, check=True, timeout=600)  # a testbench that waits for ever
+                   cwd=root, check=True, timeout=3600)  # a testbench that waits for ever; the longest takes 8 minutes
 
 # The record, as samples of real time.
 scale = getattr(spec, "SCALE", 1)
