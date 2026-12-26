@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Do the proofs notice a bug? Breaks each unit in several ways; each broken version must fail.
+"""Do the proofs notice a bug? Breaks each unit, and the wiring, in several ways; each must fail.
 
-The ties to the unit's own registers are taken out first, so what fails is a promise, within the few
-clocks searched from reset. The unit as it is must pass the same search. Works on a copy.
-Run in the hdlc/formal container, or anywhere with sby and yices: python3 formal/broken.py [unit ...]
+Units: the ties to the unit's own registers are taken out first, so what fails is a promise, within the
+few clocks searched from reset. The unit as it is must pass the same search.
+Wiring: the proofs of wiring.sby as they are, one of which must find an assertion that does not hold.
+Works on a copy. `make formal-broken` runs it in the hdlc/formal container; it needs sby, yices and
+boolector: python3 formal/broken.py [unit or wiring ...]
 """
 import re, shutil, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -93,12 +95,59 @@ BROKEN = {
     ]),
 }
 
+# (what is wrong, file, text, what it becomes)
+BLOCK, FABRIC, LIBRARY = "src/block.sv", "src/fabric.sv", "host/chipmunk.py"
+WIRING = [
+    ("start value from the wrong byte", BLOCK, ".start_value(cfg[8*(A+2)+:16])", ".start_value(cfg[8*(A+1)+:16])"),
+    ("GLUE's second signal", BLOCK, "(k + 3 - q % 3) % 4", "(k + 6 - q % 3) % 4"),
+    ("FSM's third signal", BLOCK, "(k + 5) % 8", "(k + 6) % 8"),
+    ("rise and fall swapped", BLOCK, "level, fall, rise, go", "level, rise, fall, go"),
+    ("odd counter hears its partner at another number", BLOCK, "<< (14 + c - 1)", "<< (14 + c)"),
+    ("stopped units run on", BLOCK, "wire live_n = rst_n && run;", "wire live_n = rst_n;"),
+    ("a stopped block takes bytes", BLOCK, "wire load = run && pick", "wire load = pick"),
+    ("a stopped block drives pins", BLOCK, ".oe(run && pick", ".oe(pick"),
+    ("stopping empties the TX FIFO", BLOCK, "fifo tx (.clk, .rst_n,", "fifo tx (.clk, .rst_n(live_n),"),
+    ("overflow without a full FIFO", BLOCK, "else if (push && rx_full[i])", "else if (push)"),
+    ("CROSS not off in a stopped block", BLOCK, "cross_out[x] <= live_n && in", "cross_out[x] <= in"),
+    ("every PIN hears pad 0", BLOCK, ".pad_in(pin_in[p])", ".pad_in(pin_in[0])"),
+    ("block 1 hears the others the wrong way round", FABRIC, "heard[1] = {sent[2], sent[0]}", "heard[1] = {sent[0], sent[2]}"),
+    ("a link pushes into a full FIFO", FABRIC, " && !tx_full[s]", ""),
+    ("a linked byte is not taken away", FABRIC, " | all_taken[2*b+:2]", ""),
+    ("lane 5's link does not take the byte away", FABRIC, "taken[4] | taken[5]", "taken[4]"),
+    ("row address one bit off", FABRIC, "cfg_addr[6:1]", "cfg_addr[5:0]"),
+    ("row bytes swapped", FABRIC, "{row_hi, cfg_data}", "{cfg_data, row_hi}"),
+    ("rows are written over settings", FABRIC, "cfg_addr[10:8] == 3'(b)", "cfg_addr[9:8] == 2'(b)"),
+    ("all blocks run with block 0", FABRIC, ".run(run[b])", ".run(run[0])"),
+    ("the CRC does not stop", FABRIC, ".rst_n(rst_n && run[0])", ".rst_n"),
+    ("the library swaps rise and fall", LIBRARY, '"rise": 22, "fall": 28', '"rise": 28, "fall": 22'),
+]
+
+
+def copy(tmp):
+    for part in "src", "formal", "host", "test/ihp_sram":
+        shutil.copytree(ROOT / part, Path(tmp, part), ignore=shutil.ignore_patterns("units*_*", "wiring_*", "uart_tx"))
+
+
+def prove_wiring(file, text):
+    with tempfile.TemporaryDirectory() as tmp:
+        copy(tmp)
+        Path(tmp, file).write_text(text)
+        here = Path(tmp, "formal")
+        with open(here / "wiring_formal.sv", "w") as harness:
+            subprocess.run([sys.executable, "wiring.py"], cwd=here, stdout=harness, check=True)
+        for proof in "settings", "late", "wires":
+            log = subprocess.run(["sby", "-f", "wiring.sby", proof], cwd=here, capture_output=True, text=True).stdout
+            result = re.search(r"DONE \((\w+)", log).group(1)
+            assert result != "ERROR", log
+            if result != "PASS" and "Assert failed" in log:
+                return "FAIL", [proof]
+    return "PASS", []
+
 
 def search(unit, depth, source):
     """Result of a bounded search on the promises, and the lines of the asserts that fail."""
     with tempfile.TemporaryDirectory() as tmp:
-        for part in "src", "formal", "test/ihp_sram":
-            shutil.copytree(ROOT / part, Path(tmp, part), ignore=shutil.ignore_patterns("units*_*", "uart_tx"))
+        copy(tmp)
         here = Path(tmp, "formal")
         Path(tmp, f"src/{unit}.sv").write_text(source)
         harness = here / f"{unit}_formal.sv"
@@ -111,19 +160,25 @@ def search(unit, depth, source):
     return re.search(r"DONE \((\w+)", log).group(1), sorted(set(re.findall(r"Assert failed in \w+: \S+?:(\d+)", log)))
 
 
-jobs = []
-for unit in sys.argv[1:] or BROKEN:
+jobs = []  # name, wanted, what to run
+for unit in sys.argv[1:] or [*BROKEN, "wiring"]:
+    if unit == "wiring":
+        for name, file, old, new in WIRING:
+            text = (ROOT / file).read_text()
+            assert text.count(old) == 1, (name, text.count(old))
+            jobs.append((f"wiring: {name}", "FAIL", prove_wiring, file, text.replace(old, new)))
+        continue
     depth, bugs = BROKEN[unit]
     source = (ROOT / f"src/{unit}.sv").read_text()
-    jobs.append((unit, "(as it is)", depth, source, "PASS"))
+    jobs.append((f"{unit}: (as it is)", "PASS", search, unit, depth, source))
     for name, old, new in bugs:
         assert source.count(old) == 1, (unit, name, source.count(old))
-        jobs.append((unit, name, depth, source.replace(old, new), "FAIL"))
+        jobs.append((f"{unit}: {name}", "FAIL", search, unit, depth, source.replace(old, new)))
 
 bad = 0
 with ThreadPoolExecutor(4) as pool:
-    for (unit, name, _, _, want), (got, lines) in zip(jobs, pool.map(lambda j: search(j[0], j[2], j[3]), jobs)):
+    for (name, want, *_), (got, where) in zip(jobs, pool.map(lambda j: j[2](*j[3:]), jobs)):
         bad += got != want
-        print(f"{'ok ' if got == want else 'BAD'} {unit}: {name}: {got} {' '.join(lines)}", flush=True)
+        print(f"{'ok ' if got == want else 'BAD'} {name}: {got} {' '.join(where)}", flush=True)
 print(f"{len(jobs) - bad} of {len(jobs)} as expected")
 sys.exit(bad != 0)

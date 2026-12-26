@@ -15,6 +15,8 @@ synth/area.txt
 formal/uart_tx/
 formal/units/
 formal/units_*/
+formal/wiring/
+formal/wiring_*
 .claude/settings.local.json
 
 # Working documents, kept local for now. docs/info.md and docs/connections.md were

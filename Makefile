@@ -2,7 +2,8 @@
 #   make sim     cocotb against src/
 #   make unit    self-checking unit tests (iverilog)
 #   make test    lint + unit + sim
-#   make formal  proofs of every unit, a check that they notice bugs, and uart_tx (docker)
+#   make formal  proofs of every unit, of the wiring between them, and of uart_tx (docker)
+#   make formal-broken  do the proofs notice bugs? 85 broken versions, 10 minutes (docker)
 #   make area    logic loop check, mapped cells + area on CMOS5L (docker)
 
 UNITS := src/cnt.sv src/shr.sv src/pin.sv src/glue.sv src/fifo.sv src/fsm_ram.sv src/crc.sv
@@ -10,7 +11,7 @@ UNITS := src/cnt.sv src/shr.sv src/pin.sv src/glue.sv src/fifo.sv src/fsm_ram.sv
 RAM_MODEL := test/ihp_sram/RM_IHPSG13_1P_64x16_c2.v test/ihp_sram/RM_IHPSG13_1P_core_behavioral.v
 SRCS := $(UNITS) src/ram_box.v src/block.sv src/fabric.sv src/host_port.sv src/tt_um_mrroy09_chipmunk.sv
 
-.PHONY: all lint unit sim test formal area clean
+.PHONY: all lint unit sim test formal formal-broken area clean
 all: test
 
 lint:
@@ -42,10 +43,13 @@ test: lint unit sim
 
 formal:
 	docker run --rm -v "$(CURDIR):/work" -w /work/formal hdlc/formal:all \
-		bash -lc "sby -f units.sby && python3 broken.py && sby -f uart_tx.sby"
+		bash -lc "sby -f units.sby && python3 wiring.py > wiring_formal.sv && sby -f wiring.sby && sby -f uart_tx.sby"
+
+formal-broken:
+	docker run --rm -v "$(CURDIR):/work" -w /work/formal hdlc/formal:all python3 -u broken.py
 
 area:
 	./synth/area.sh tt_um_mrroy09_chipmunk $(SRCS)
 
 clean:
-	rm -rf test/sim_build test/results.xml test/tb.fst formal/uart_tx formal/units formal/units_* synth/area.txt
+	rm -rf test/sim_build test/results.xml test/tb.fst formal/uart_tx formal/units formal/units_* formal/wiring formal/wiring_* synth/area.txt
