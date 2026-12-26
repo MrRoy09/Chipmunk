@@ -21,6 +21,8 @@ formal/isolation/
 formal/isolation_*
 .claude/settings.local.json
 
-# Working documents, kept local for now. docs/info.md and docs/connections.md were
-# committed earlier, so git keeps tracking them.
-docs/
+# Working documents and experiments, kept local.
+docs/*
+!docs/info.md
+!docs/protocols.md
+explore/

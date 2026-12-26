@@ -57,7 +57,7 @@ that waited for ever, a sigrok option that never returns, and one long simulatio
 - **Who did it.** Claude, which also wrote the repository's settings. The result measures the
   hardware, not how easy the chip is to program.
 - **Not provable from outside.** The rules were not published before the draw; the repository
-  is private.
+  was private then.
 
 ## Limits found, by protocol
 
