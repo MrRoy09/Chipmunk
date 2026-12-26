@@ -1,0 +1,55 @@
+# Proof that protocols on the chip cannot disturb each other: see isolation.py. The harness is made by
+# `make formal`. Two copies of the fabric with all their units; only the FSMs' memory blocks are taken out.
+[tasks]
+prove
+ram pair
+cover
+
+[options]
+prove: mode prove
+prove: depth 1
+pair: mode prove
+pair: depth 2
+cover: mode cover
+cover: depth 20
+
+[engines]
+smtbmc boolector
+
+[script]
+pair: read -formal -DFUNCTIONAL -DSYNTHESIS RM_IHPSG13_1P_core_behavioral.v RM_IHPSG13_1P_64x16_c2.v ram_pair_formal.sv
+pair: hierarchy -top ram_pair_formal
+cover: read -define COVER
+~pair: read -formal cnt.sv shr.sv pin.sv glue.sv fifo.sv fsm_ram.sv crc.sv block.sv fabric.sv isolation_formal.sv
+~pair: hierarchy -top isolation_formal
+# Memories become registers with a name before the design is flattened, so the harness can see them.
+# -nordff keeps a FIFO's read address where src/fifo.sv has it, and not inside the memory.
+proc
+memory -nordff
+flatten
+prep
+
+[files]
+pair: ../test/ihp_sram/RM_IHPSG13_1P_core_behavioral.v
+pair: ../test/ihp_sram/RM_IHPSG13_1P_64x16_c2.v
+pair: ram_pair_formal.sv
+../src/cnt.sv
+../src/shr.sv
+../src/pin.sv
+../src/glue.sv
+../src/fifo.sv
+../src/fsm_ram.sv
+../src/crc.sv
+../src/block.sv
+../src/fabric.sv
+isolation_formal.sv
+
+# The 64 rows of both memory blocks, by the names they have after flattening.
+[file pair_rows.svh]
+--pycode-begin--
+for c in "one", "two":
+    row = "\\%s.i_SRAM_1P_behavioral.memory[%d] "
+    for i in range(64):
+        output("(* hierconn *) wire [15:0] " + row % (c, i) + ";")
+    output("wire [1023:0] rows_%s = {" % c + ", ".join(row % (c, i) for i in reversed(range(64))) + "};")
+--pycode-end--

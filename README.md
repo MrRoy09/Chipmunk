@@ -66,7 +66,7 @@ UART, an SPI controller, an I2C controller, or several at once. No instructions 
 | `test/protocols.py` | every protocol by itself, for `place.py`; run it to count which sets fit |
 | `host/usage.py` | counts the units each protocol uses (the table below) |
 | `test/*_tb.sv` | unit tests (iverilog); `test/test.py` tests the chip through its pins (cocotb) |
-| `formal/` | proofs of each kind of unit on the chip, for any length of time (what is promised is at the top of each file), and of the wiring between them as `host/chipmunk.py` sets it (`wiring.py`), and of the host port, from the SPI wires to the register writes and back (`host_port_formal.sv`); `broken.py` checks that they notice bugs |
+| `formal/` | proofs of each kind of unit on the chip, for any length of time (what is promised is at the top of each file), and of the wiring between them as `host/chipmunk.py` sets it (`wiring.py`), and of the host port, from the SPI wires to the register writes and back (`host_port_formal.sv`), and that protocols sharing the chip cannot disturb each other (`isolation.py`); `broken.py` checks that they notice bugs |
 | `src/uart_tx.sv` | a fixed UART transmitter with a bounded proof; the reference for `uart_units_tb`, not on the chip |
 
 ```bash
@@ -74,7 +74,7 @@ make lint          # verilator -Wall
 make -j12 unit     # unit tests, side by side
 make sim           # chip-level tests (creates test/.venv with uv on first run)
 make test          # all of the above
-make formal        # proofs of the seven units, the wiring, the host port and uart_tx (docker: hdlc/formal:all)
+make formal        # proofs of the seven units, the wiring, the host port, uart_tx and isolation (docker: hdlc/formal:all)
 make area          # logic loop check, cells and area (docker: hdlc/yosys)
 ```
 
@@ -142,6 +142,17 @@ not among the 38: it takes a whole block and part of a second, and the placer ha
 (`python3 test/protocols.py`).
 
 All of these run in simulation; none has been tried on a real device yet.
+
+### Protocols cannot disturb each other
+
+Proven for the whole fabric, any settings and any length of time (`formal/isolation.py`): take any set of units that listen
+only to each other. Whatever the rest of the chip is set to, hears or is sent, also while it is being set up, those units do
+the same on every clock: every register, pad and byte. So a protocol does next to others what it does
+alone. `host/place.py` checks for every set it places that the units of each protocol have no ties to others.
+
+What it asks of the host: units in one block start and stop together, so an FSM table can only be loaded while everything in
+its block stands still; the two bytes of a table row are written one after the other; and no link left from
+an earlier protocol takes bytes from a lane in use (the library sets every register it does not use to 0). Not covered: whether the host's one SPI port is fast enough for all of them, and anything electrical.
 
 ### After the freeze
 

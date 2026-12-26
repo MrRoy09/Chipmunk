@@ -17,6 +17,8 @@ formal/units/
 formal/units_*/
 formal/wiring/
 formal/wiring_*
+formal/isolation/
+formal/isolation_*
 .claude/settings.local.json
 
 # Working documents, kept local for now. docs/info.md and docs/connections.md were

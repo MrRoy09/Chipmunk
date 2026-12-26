@@ -81,6 +81,12 @@ def parse(name):
     return found
 
 
+def owner(name):
+    """The unit a signal comes from, as in 'shr2' for match2 and 'crc' for crczero; None for a constant."""
+    kind, unit, n, _ = parse(name)
+    return f"{unit}{n}" if unit else "crc" if kind in ("crc", "crczero") else None
+
+
 def signal(block, name):
     """The number a signal has in this block, or an error if the block does not hear it."""
     kind, unit, n, k = parse(name)

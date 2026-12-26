@@ -3,9 +3,10 @@
 
 Units and host port: the ties to the unit's own registers are taken out first, so what fails is a promise, within the
 few clocks searched from reset (the host port: from any state in a message). The unit as it is must pass.
+Isolation: the proof of isolation.sby as it is, with a bug in the wiring or without one of the rules it asks for.
 Wiring: the proofs of wiring.sby as they are, one of which must find an assertion that does not hold.
 Works on a copy. `make formal-broken` runs it in the hdlc/formal container; it needs sby, yices and
-boolector: python3 formal/broken.py [unit or wiring ...]
+boolector: python3 formal/broken.py [unit, wiring or isolation ...]
 """
 import re, shutil, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -139,10 +140,25 @@ WIRING = [
     ("the library swaps rise and fall", LIBRARY, '"rise": 22, "fall": 28', '"rise": 28, "fall": 22'),
 ]
 
+# Ways for one protocol to disturb another.
+ISOLATION = [
+    ("all blocks run with block 0", FABRIC, ".run(run[b])", ".run(run[0])"),
+    ("a row goes to both FSMs of the block", FABRIC, "2'(row_we && cfg_addr[9:8] == 2'(b)) << cfg_addr[7]",
+     "{2{row_we && cfg_addr[9:8] == 2'(b)}}"),
+    ("rows are written over settings", FABRIC, "cfg_addr[10:8] == 3'(b)", "cfg_addr[9:8] == 2'(b)"),
+    ("a link takes from the lane before", FABRIC, "8'(moves[s]) << from", "8'(moves[s]) << (from & 3'd6)"),
+    ("a clear empties both TX FIFOs of the block", BLOCK, ".clear(tx_clear[i])", ".clear(|tx_clear)"),
+    ("overflow of one lane shows on both", BLOCK, "else if (push && rx_full[i])", "else if (push && |rx_full)"),
+    ("a select the library never writes hears a stranger", BLOCK, "pick(s & (GLUE | GO | RISE | FALL | PARTNER)", "pick(s"),
+    ("GLUE's second signal", BLOCK, "(k + 3 - q % 3) % 4", "(k + 6 - q % 3) % 4"),
+    ("block 1 hears the others the wrong way round", FABRIC, "heard[1] = {sent[2], sent[0]}", "heard[1] = {sent[0], sent[2]}"),
+]
+RULES = "listen", "link", "run", "row", "same", "table"
+
 
 def copy(tmp):
     for part in "src", "formal", "host", "test/ihp_sram":
-        shutil.copytree(ROOT / part, Path(tmp, part), ignore=shutil.ignore_patterns("units*_*", "wiring_*", "uart_tx"))
+        shutil.copytree(ROOT / part, Path(tmp, part), ignore=shutil.ignore_patterns("units*_*", "wiring_*", "uart_tx", "isolation_*"))
 
 
 def prove_wiring(file, text):
@@ -159,6 +175,23 @@ def prove_wiring(file, text):
             if result != "PASS" and "Assert failed" in log:
                 return "FAIL", [proof]
     return "PASS", []
+
+
+def prove_isolation(file=None, text=None, rule=None):
+    with tempfile.TemporaryDirectory() as tmp:
+        copy(tmp)
+        if file:
+            Path(tmp, file).write_text(text)
+        here = Path(tmp, "formal")
+        with open(here / "isolation_formal.sv", "w") as harness:
+            subprocess.run([sys.executable, "isolation.py"], cwd=here, stdout=harness, check=True)
+        if rule:
+            sby = here / "isolation.sby"
+            sby.write_text(sby.read_text().replace("[script]\n", f"[script]\nread -define NO_{rule}\n"))
+        log = subprocess.run(["sby", "-f", "isolation.sby", "prove"], cwd=here, capture_output=True, text=True).stdout
+    result = re.search(r"DONE \((\w+)", log).group(1)
+    assert result != "ERROR", log
+    return "FAIL" if result != "PASS" and "Assert failed" in log else result, []
 
 
 TIES = re.compile(r"\n *// Ties for the induction.*?\n    end\n", re.S)
@@ -191,12 +224,19 @@ def search(unit, depth, source):
 
 
 jobs = []  # name, wanted, what to run
-for unit in sys.argv[1:] or [*BROKEN, "wiring"]:
+for unit in sys.argv[1:] or [*BROKEN, "wiring", "isolation"]:
     if unit == "wiring":
         for name, file, old, new in WIRING:
             text = (ROOT / file).read_text()
             assert text.count(old) == 1, (name, text.count(old))
             jobs.append((f"wiring: {name}", "FAIL", prove_wiring, file, text.replace(old, new)))
+        continue
+    if unit == "isolation":
+        for name, file, old, new in ISOLATION:
+            text = (ROOT / file).read_text()
+            assert text.count(old) == 1, (name, text.count(old))
+            jobs.append((f"isolation: {name}", "FAIL", prove_isolation, file, text.replace(old, new)))
+        jobs += [(f"isolation: without the rule {rule!r}", "FAIL", prove_isolation, None, None, rule) for rule in RULES]
         continue
     depth, bugs = BROKEN[unit]
     source = (ROOT / f"src/{unit}.sv").read_text()

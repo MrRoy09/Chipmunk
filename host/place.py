@@ -6,6 +6,8 @@
 It moves each protocol to free units and gives a new Config, or raises NoRoom. A pin that
 only drives may become an OUT, unless it is marked idle_high, and one that only listens an IN. FIFOs and go keep the number
 of their SHR. This only chooses the numbers: Config checks every connection as usual.
+Protocols placed together do not disturb each other: formal/isolation.py proves it for units
+that strangers() finds no ties to.
 """
 
 import itertools
@@ -13,7 +15,7 @@ import random
 import re
 from collections import Counter
 
-from chipmunk import LANE, UNITS, Config, first, fsm_inputs, fsm_places, glue_places, locate
+from chipmunk import LANE, UNITS, Config, first, fsm_inputs, fsm_places, glue_places, locate, owner
 
 KINDS = ("cnt", "glue", "shr", "fsm", "pin", "out", "in")
 SIGNAL = re.compile(r"(cnt|glue|shr|fsm|pin|in|go|txempty|rxfull|match)(\d+)")
@@ -174,6 +176,25 @@ def fill(block, mine, rng, orders=12, tries=4):
     return None
 
 
+def strangers(chip, units):
+    """The ties between these units and all others: [(unit, what it names)]. If there are none, the rules
+    "listen" and "link" of formal/isolation.py hold, and nothing the others do reaches these units."""
+    ties = []
+    for kind, args, kw in chip.calls:
+        unit = "crc" if kind == "crc" else f"{kind}{args[0]}"
+        for name in strings([args[1:], kw]) if unit in units else ():
+            try:
+                source = owner(name)
+            except ValueError:  # the name of an FSM's state
+                continue
+            if source and source not in units:
+                ties.append((unit, name))
+        link = kw.get("link")
+        if link is not None and (unit in units) != (f"shr{link}" in units):
+            ties.append((unit, f"link={link}"))
+    return ties
+
+
 def place(configs, seed=0):
     rng = random.Random(seed)
     protocols = {name: Protocol(c) for name, c in configs.items()}
@@ -201,5 +222,8 @@ def place(configs, seed=0):
             chip = Config()
             for name in where:
                 protocols[name].add(chip, where[name])
+            for name in where:
+                ties = strangers(chip, {*where[name].values(), *["crc"] * protocols[name].crc})
+                assert not ties, (name, ties)
             return chip, where
     raise NoRoom(", ".join(configs))
