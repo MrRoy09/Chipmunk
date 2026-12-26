@@ -23,13 +23,14 @@ def player(c, cell, rest=1, open_drain=0, carrier=None):
     c.glue(0, lambda tick: tick, "cnt0")                                         # shift
     c.glue(1, lambda done, e: done & (1 ^ e), "cnt1", "txempty0")                # load
     c.shr(0, load="glue1", shift="glue0", din=rest)
+    # The SHR starts out as 1s: keep them off the wire until they are gone. The last one still shows for a clock.
     if carrier:
+        c.glue(4, lambda done, y: done | y, "cnt1", "glue4")
         c.cnt(2, period=carrier - 1, en=1)
         c.glue(2, lambda tick, y: y ^ tick, "cnt2", "glue2")
-        c.glue(3, lambda d, y: d & y, "shr0", "glue2")
+        c.glue(3, lambda d, y, on: d & y & on, "shr0", "glue2", "glue4")
         c.pin(0, out="glue3", oe=1)
     else:
-        # The SHR starts out as 1s: keep off a wire that rests low until they are gone.
         c.glue(3, lambda done, y: done | y, "cnt1", "glue3")
         c.pin(0, out="shr0", oe="glue3", open_drain=open_drain)
 

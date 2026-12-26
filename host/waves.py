@@ -516,7 +516,7 @@ def mil1553_read(tx, inverted):
 # For recorder(c, cell, quiet): code -> (cell in clocks, quiet). quiet has to outlast every pause.
 LISTEN = {"rc5": (RC5_CELL, 32), "sent": (SENT_LISTEN, 400), "cec": (CEC_CELL, 50), "sirc": (SIRC_CELL // 8, 64),
           "rc6": (RC6_CELL // 8, 64), "ev1527": (EV1527_CELL // 6, 256), "sbus": (SBUS_CELL // 6, 80),
-          "vpw": (VPW_CELL, 40), "irig": (IRIG_CELL, 32), "qi": (QI_CELL // 8, 32), "em4100": (EM4100_CELL // 8, 32)}
+          "vpw": (VPW_CELL, 28), "irig": (IRIG_CELL, 32), "qi": (QI_CELL // 8, 32), "em4100": (EM4100_CELL // 8, 32)}
 
 
 def shaky(levels, scale=1.0, jitter=0.0, rng=random):

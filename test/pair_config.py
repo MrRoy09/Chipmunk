@@ -1,8 +1,8 @@
 """A wave player for two wires that change together, pin0 and pin1, lanes 0 and 1, for pair_tb.sv.
 
 As the player of wave_config.py: push packed levels, the same number of bytes to both lanes,
-there is no go. A byte starts on both wires at once, when both lanes have one. host/waves.py
-has the codes: TM1637 displays, ARINC 429 and MIL-STD-1553. They only send.
+there is no go. A byte starts on both wires at once, when both lanes have one. As the pins
+switch on, 8 cells after the start of the block, both show a 1 for one clock. host/waves.py has the codes: TM1637 displays, ARINC 429 and MIL-STD-1553. They only send.
 """
 import pathlib
 import sys

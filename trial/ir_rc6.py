@@ -6,9 +6,6 @@ from frames import script
 
 c = Draft()
 wave_config.player(c, waves.RC6_CELL, rest=0, carrier=833)
-c.glue(4, lambda done, y: done | y, "cnt1", "glue4")  # no light before the shift register's first 1s are gone
-c.calls = [x for x in c.calls if x[0] != "pin"]
-c.pin(0, out="glue3", oe="glue4")
 c = fit(c)
 KEYS = [(0x00, 0x0C, 0), (0x27, 0xA5, 1)]
 BENCH, FLAGS, FILES = "frames", ["+low"], script(*[(waves.pack(waves.rc6(*k), 0), 30000) for k in KEYS])
