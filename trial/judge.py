@@ -14,6 +14,8 @@ trial/<name>.py gives:
   TAIL       optional: seconds of the last state to add at the end, 0.001 if not given
   FLAGS      optional: more arguments for the testbench, such as "+go"
   MORE       optional: more arguments for sigrok-cli, such as "-A", "decoder" to show only one decoder
+  SR         optional: true if the decoder asks for the sample rate before raw samples give it (a crash):
+             the same samples then go in as a .sr file, sigrok's own kind
   ALLOW      optional: lines of sigrok's that look like complaints and are not
   WIRES      optional: how many wires the testbench records, 8 if not given (16 for GPIB)
   CUT        optional: start the record one sample before the first change (8 wires only)
@@ -69,8 +71,11 @@ if getattr(spec, "CUT", False):  # the record starts one sample before the first
 (build / f"{name}.bin").write_bytes(samples)
 
 # The samples go in through stdin: Docker need not see this folder.
-out = subprocess.run(["docker", "run", "--rm", "-i", "sigrok-cli:local", "sh", "-c", 'cat > /tmp/w.bin; exec timeout 120 sigrok-cli "$@"', "sh",
-                      "-I", f"binary:numchannels={wires}:samplerate={spec.RATE}", "-i", "/tmp/w.bin",
+raw = ["-I", f"binary:numchannels={wires}:samplerate={spec.RATE}", "-i", "/tmp/w.bin"]
+sr = getattr(spec, "SR", False)
+first = f"sigrok-cli {' '.join(raw)} -O srzip -o /tmp/w.sr && " if sr else ""
+out = subprocess.run(["docker", "run", "--rm", "-i", "sigrok-cli:local", "sh", "-c", f'cat > /tmp/w.bin; {first}exec timeout 120 sigrok-cli "$@"', "sh",
+                      *(["-i", "/tmp/w.sr"] if sr else raw),
                       "-P", spec.DECODE, *getattr(spec, "MORE", [])], input=bytes(samples), capture_output=True)
 out.stdout, out.stderr = out.stdout.decode(errors="replace"), out.stderr.decode(errors="replace")
 lines = [x for x in out.stdout.split("\n") if x]

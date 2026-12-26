@@ -1,0 +1,104 @@
+round 6756976, randomness cd06c486968074e114341f767edef21c01623c8ccdff3825e043ac4b852e1d9c
+102 decoders; the sample, in order:
+ 1  ac97
+ 2  em4305
+ 3  arm_tpiu
+ 4  em4100
+ 5  ook
+ 6  usb_signalling
+ 7  am230x
+ 8  modbus
+ 9  mxc6225xu
+10  usb_packet
+11  ds1307
+12  jtag
+13  ps2
+14  spdif
+15  spi
+16  cc1101
+17  mdio
+18  swd
+19  gpib
+20  cec
+21  iec
+22  i2c
+23  microwire
+24  dsi
+25  rgb_led_spi
+26  arm_etmv3
+27  onewire_network
+28  max7219
+29  morse
+30  nrf24l01
+31  lm75
+32  spiflash
+33  ir_nec
+34  mrf24j40
+35  mlx90614
+36  pan1321
+37  hdcp
+38  flexray
+39  midi
+40  xfp
+41  can
+42  usb_request
+43  eeprom24xx
+44  ds2408
+45  jtag_stm32
+46  lin
+47  parallel
+48  st7735
+49  aud
+50  ds28ea00
+51  pwm
+52  nes_gamepad
+53  nunchuk
+54  ssi32
+55  dcf77
+56  sdcard_sd
+57  ieee488
+58  rtc8564
+59  miller
+60  x2444m
+61  rgb_led_ws281x
+62  adf435x
+63  dali
+64  avr_isp
+65  ir_rc5
+66  stepper_motor
+67  usb_power_delivery
+68  mcs48
+69  sdcard_spi
+70  swim
+71  rfm12
+72  tdm_audio
+73  graycode
+74  ir_rc6
+75  jtag_ejtag
+76  sda2506
+77  amulet_ascii
+78  dmx512
+79  z80
+80  tca6408a
+81  eeprom93xx
+82  ade77xx
+83  lpc
+84  i2s
+85  enc28j60
+86  cfp
+87  maple_bus
+88  t55xx
+89  uart
+90  ds243x
+91  onewire_link
+92  qi
+93  ook_oregon
+94  edid
+95  rc_encode
+96  wiegand
+97  pca9571
+98  tlc5620
+99  seven_segment
+100  atsha204a
+101  arm_itm
+102  adns5020

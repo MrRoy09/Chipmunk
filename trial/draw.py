@@ -2,13 +2,14 @@
 import hashlib
 import json
 import pathlib
+import sys
 import urllib.request
 
 CHAIN = "8990e7a9aaed2ffed73dbd7092123d6f289930540d7651336225dc172e51b2ce"  # drand's default chain, a round every 30 s
 ROUND = 6756976
 NOT_PROTOCOLS = {"counter", "guess_bitrate", "jitter", "timing", "signature", "ook_vis", "i2cdemux", "i2cfilter"}
 DOES_NOT_LOAD = {"avr_pdi"}
-SAMPLE = 20
+SAMPLE = int(sys.argv[1]) if len(sys.argv) > 1 else 20  # the extension: 102
 
 here = pathlib.Path(__file__).parent
 saved = here / "round.json"

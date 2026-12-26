@@ -8,12 +8,13 @@ it; GO 2 with nothing queued makes the stop. RX FIFO 2 gets every byte on the wi
 from fit import Draft, fit
 
 
-def controller():
+def controller(half=79):
+    """half: half a period of SCL, in clocks. 79 is 380 kHz, 300 is 100 kHz."""
     c = Draft()
     # FSM outputs: 0 SDA level, 1 SDA from SHR, 2 SCL level, 3 SCL running
     # 0 and 1 together: SDA low while TX FIFO 2 has more, else let go (the answer to a read)
     # 1 and 2 together: this byte is the address
-    c.cnt(6, period=78, start="go2", en=1)
+    c.cnt(6, period=half - 1, start="go2", en=1)
     c.cnt(7, period=7, start="go2", en="glue14")
     c.fsm(2, ["go2", "cnt6", "glue13", "cnt7", "glue15", "glue19", "txempty2"], {
         "idle":    ("go2", "start a", 0b0101),
@@ -38,7 +39,7 @@ def controller():
     c.glue(19, lambda data, addr, sda, y: sda if data & addr else y, "fsm2.1", "fsm2.2", "pin5.level", "glue19")
     # Save the byte 1.5 half periods into the 9th clock, and only there: while it holds, SCL does not move.
     c.glue(18, lambda lvl, run: lvl & run, "fsm2.0", "fsm2.3")
-    c.cnt(9, period=118, start="glue13", en="glue18")
+    c.cnt(9, period=half * 3 // 2, start="glue13", en="glue18")
     c.shr(2, load="glue16", shift="glue14", din="pin5.level", push="cnt9")
     c.pin(4, out="glue12", oe=1, open_drain=1)
     c.pin(5, out="glue17", oe=1, open_drain=1)

@@ -108,3 +108,76 @@ still out; GPIB works because its handshake waits.
 - A way to show two bits of a shift register at once: the bit it would shift out, and any
   other through its comparator. GPIB uses it to hold 10 wires in 5 shift registers.
 - `trial/judge.py`: runs a testbench and gives the recorded wires to sigrok.
+
+# The extension: the other 82
+
+Rules: the last section of `RULES.md`, written before any work on number 21. Order: `ORDER.txt`, the
+same drand round. Run from 2026-12-25 20:31 to 22:08 UTC, on `src/` of commit `7984f75`, with no change
+under `src/`. Nothing was skipped.
+
+**80 of 82 pass, 2 fail. With the first 20 that is 100 of 102.** This is a count of the whole list, not an
+estimate. The random sample stays 20 of 20. After the last one all were judged again from scratch with
+the final tools.
+
+The two that fail:
+
+- **35 `mlx90614`: the decoder disagrees.** The chip's read is the data sheet's: write the command, start
+  again, read three bytes, checksum right. The decoder waits for a write after the repeated start,
+  which no such read has, and shows nothing.
+- **79 `z80`: too few pins.** The bus has 29 wires, the chip drives 15. Not built. The decoder needs only 11 of the
+  29, so a bus without its address could perhaps be decoded; that would not be a Z80 bus.
+
+| Kind | Count | Decoders (number in the order) | Settings |
+|---|---|---|---|
+| SPI | 20 | microwire 23, rgb_led_spi 25, max7219 28, nrf24l01 30, spiflash 32, mrf24j40 34, st7735 48, nes_gamepad 52, ssi32 54, sdcard_sd 56, x2444m 60, adf435x 62, avr_isp 64, sdcard_spi 69, rfm12 71, eeprom93xx 81, ade77xx 82, enc28j60 85, tlc5620 98, adns5020 102 | new: one controller for all four modes, `spi_host.py` |
+| I2C | 12 | i2c 22, lm75 31, mlx90614 35 (fail), hdcp 37, xfp 40, eeprom24xx 43, nunchuk 53, rtc8564 58, tca6408a 80, edid 94, pca9571 97, atsha204a 100 | the first trial's `i2c_host.py` |
+| Own settings, as they were | 13 | can 41, usb_request 42, jtag_stm32 45, lin 46, ieee488 57, rgb_led_ws281x 61, dali 63, stepper_motor 66, jtag_ejtag 75, dmx512 78, i2s 84, cfp 86, ir_nec 33 | in the repository (ieee488: the first trial's GPIB) |
+| One wire, worked out by the host | 12 | dsi 24, morse 29, flexray 38, dcf77 55, miller 59, ir_rc5 65, usb_power_delivery 67, ir_rc6 74, t55xx 88, qi 92, ook_oregon 93, rc_encode 95 | in the repository: the wave player |
+| Two wires, the same way | 2 | maple_bus 87, wiegand 96 | in the repository: the pair player |
+| UART | 6 | arm_etmv3 26, pan1321 36, midi 39, amulet_ascii 77, uart 89, arm_itm 101 | in the repository: RS-485 sender and UART receiver |
+| 1-Wire | 5 | onewire_network 27, ds2408 44, ds28ea00 50, ds243x 90, onewire_link 91 | in the repository |
+| Many wires in step | 8 | parallel 47, aud 49, swim 70, tdm_audio 72, graycode 73, sda2506 76, lpc 83, seven_segment 99 | new: `lanes.py`, `lpc.py` |
+| One of a kind | 3 | iec 21, pwm 51, mcs48 68 | new |
+| Not built | 1 | z80 79 (fail) | |
+
+Decoders of one bus were worked on together, so there are no minutes for each.
+
+## What to know before quoting it
+
+- **The limits of the first 20 hold here too:** simulation of the RTL, not through the SPI host port, a few
+  messages, not conformance, and all of it Claude's work.
+- **Many decoders, fewer protocols.** 20 are devices on SPI and 11 are devices on I2C: one controller each, with other bytes.
+  The number says what the chip can talk to, not that it has 100 protocols.
+- **Only sending.** In aud, tdm_audio, graycode, seven_segment, parallel, pwm, stepper_motor, maple_bus, wiegand,
+  flexray, usb_power_delivery and the other codes of the wave player nobody answers and the testbench checks little or nothing: sigrok is
+  the only check. For flexray, usb_power_delivery and maple_bus that is a small part of the protocol.
+- **Two were scaled**, as the rules allow for messages over 20 ms: morse by 1000, dcf77 by 10,000.
+- **Slower than the bus can go:** lpc runs at 15 MHz (33 is the most).
+
+## Where the test was shaped to the decoder
+
+What was sent or recorded, never the decoder:
+
+- lpc: the decoder counts a nibble twice if a wire changes while the clock is high. So the chip changes LAD while it is low, and
+  the target answers just after the clock falls; a real one answers within 11 ns of the rise.
+- dsi: speed and polarity are as the decoder has them. I did not confirm them against a primary source.
+- dmx512: a gap after every byte (allowed), as the decoder misses the start of a byte that follows without one; a
+  whole packet of 512 channels; the record starts at the first edge.
+- jtag_ejtag: the control register is read again after each step, as debuggers do; the decoder shows
+  a register one scan late.
+- swim: the decoder crashes on raw samples, so the same samples go in as a `.sr` file (`SR` in `judge.py`).
+- ir_rc5, ir_rc6: sigrok gets the output of a model of a receiver module, as its decoders take no carrier.
+- lm75, nunchuk, sdcard_spi, rfm12, amulet_ascii: messages that this version of the decoder cannot read, or
+  crashes on, were left out. adf435x: register 0 is written twice. st7735: a NOP ends the run. adns5020: 125 kHz.
+- ook_oregon: extra bits at the end. can: only frames of 4 bytes.
+- `ALLOW` lists lines that look like complaints and are not: names of status bits (sdcard_sd, sdcard_spi), the name of a
+  message (qi), an error reply sent on purpose (pan1321), "no copper cable" (xfp), the seconds before the first whole minute (dcf77).
+
+## Found on the way
+
+- `test/wave_config.py` with a carrier: from the end of the setup until the shift register's first 1s are gone (up to 8 cells) the
+  carrier is on. An infrared LED lights for 0.9 ms (RC-5) or 3.6 ms (RC-6) before the first message. The version without a carrier waits. Not
+  changed; `ir_rc5.py` and `ir_rc6.py` do the wait themselves.
+- A shift register that sends and hears at once loses one bit in eight if the next byte is loaded in the clock of the last
+  shift (the load wins). `lanes.py` works around it; `jtag_config.py` loads a clock later and does not have it.
+- The guess above was wrong about two of three: `mcs48` needs 14 wires, not 22, and `lpc` works at 15 MHz.
