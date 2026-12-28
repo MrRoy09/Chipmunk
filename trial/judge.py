@@ -92,6 +92,6 @@ for want in spec.WANT:
         text = text[i + len(want):]
 if hasattr(spec, "LAST") and spec.LAST not in lines[-1]:
     missing.append(f"{spec.LAST} as the last line")
-if missing or bad or out.returncode:
+if missing or bad or out.returncode or "srd:" in out.stderr:  # a decoder that crashes still ends with 0
     sys.exit(f"sigrok: FAIL\n  missing: {missing}\n  complaints: {bad[:5]}\n{out.stderr[-400:]}")
 print(f"sigrok: PASS ({len(spec.WANT)} things found in order, {len(lines)} lines, no complaint)")

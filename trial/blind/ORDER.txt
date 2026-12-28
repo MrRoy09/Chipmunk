@@ -1,0 +1,21 @@
+round 6765446, randomness 8a4fef9f2518ca7bdfeb84e630e7fb436ce62b48da0ea0b93a7c424795176823
+ 1  ps2
+ 2  uart
+ 3  dcf77
+ 4  x2444m
+ 5  rgb_led_spi
+ 6  mxc6225xu
+ 7  dmx512
+ 8  cc1101
+ 9  dali
+10  mdio
+11  tlc5620
+12  sdcard_sd
+13  jtag
+14  pwm
+15  em4305
+16  jtag_stm32
+17  aud
+18  swim
+19  cec
+20  ds28ea00
