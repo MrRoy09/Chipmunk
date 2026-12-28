@@ -393,7 +393,10 @@ def push(lane, data):
 
 
 def read(lane, count):
-    """The reply to byte 0 is {any RX overflow, 0, RX byte waiting[5:0]}; the data follows."""
+    """The reply to byte 0 is {any RX overflow, 0, RX byte waiting[5:0]}, as CS falls; the data follows.
+
+    A byte that arrives during byte 0 is given and removed all the same. To wait for bytes, ask with count 0 until the bit is 1.
+    """
     locate("shr", lane)
     return [2 << 5 | lane] + [0] * count
 

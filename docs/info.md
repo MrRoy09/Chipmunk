@@ -44,7 +44,9 @@ is the command:
 | `0x80` `0xA0` | clear TX / RX FIFOs | lane masks |
 | `0xC0` | status | read four lane masks: TX empty, TX full, RX full, RX overflowed |
 
-While sending any command the host reads {any RX overflowed, 0, RX byte waiting in lanes 5 to 0}.
+While sending any command the host reads {any RX overflowed, 0, RX byte waiting in lanes 5 to 0}. That is the state as CS falls. A byte that
+arrives during the read command itself is still handed over and removed, though its flag says 0. So a host that waits for bytes first sends
+the read command alone, and reads bytes only once the flag is 1.
 
 `host/chipmunk.py` builds these messages from named connections.
 `test/fabric_config.py` sets up SPI (SCK pin 0, MOSI pin 1, MISO IN 1, CS pin 2),

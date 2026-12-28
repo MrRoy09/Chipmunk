@@ -62,6 +62,7 @@ await h.status()               await h.wait(seconds)       await h.message(bytes
 
 The host talks SPI at about 5 MHz and sees nothing but the chip's replies. Settings it writes after the start are counted and reported.
 What `host` returns is kept with the record.
+To wait for a byte, ask with `h.read(lane, 0)` until the flag is 1, then read it: `h.read(lane, 1)` takes a byte that arrives during the command, though its flag says 0.
 
 ## Slow protocols
 
