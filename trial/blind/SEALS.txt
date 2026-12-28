@@ -1,0 +1,7 @@
+# SHA-256 of the blind trial's tests, public before their settings authors start (RULES.md). The tests follow with the results.
+a10da005bfc3f9d2c27b7658cc433dce344c7a0084561ff2bdf59f3ffa0220c9  caliper/far.py
+86d63493451cce721cb2e4cbfe69828657a984cbaa7881be89b9e765b5c59568  caliper/sheet.md
+71537b3f9ba41ec5f94926d8fc568e08656830997c1d3831eb31adcac1f45dbb  sdq/far.py
+94811da7c87e49925fc2b305f26c508142dfe3347b840cb28f35c1e4859b4979  sdq/sheet.md
+a6804fde3058973887a4bce10640ff87042e72e2b81265ca19ff193d03e85bfd  ps2/far.py
+29837310ba5d7d44d42f2b6bb43d6faeb174d349370e204435ef922966b06bc1  ps2/sheet.md
